@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import AppShell from "../../../lib/AppShell";
 import styles from "../../shared.module.css";
 import { TYPES, PROVINCES, COLS, LCS, VAT, DEFAULT_MONTHS, calcRow, parsePaste, detectProvince, vnd } from "../../../lib/vcrrmFee";
 
+// Round 722 — PUBLIC (no login, no AppShell): pure calculator, nothing is sent to the server or stored.
 // Round 719 — VCRRM nhạc nền: fee for many business locations at once (same formula as the sheet "Phiếu khai báo nhạc nền").
 // Paste rows from Excel in the form's column order: Tên cơ sở · Địa chỉ · Tỉnh/TP · Loại hình · Diện tích (m²) · Thời hạn (tháng).
 let uid = 0;
@@ -79,10 +79,10 @@ export default function VcrrmFeePage() {
   const num = { ...cell, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
 
   return (
-    <AppShell>
+    <>
       <div className={styles.page}>
         <div className={styles.container} style={{ maxWidth: 1400 }}>
-          <div className={styles.eyebrow}>// VCRRM · Nhạc nền</div>
+          <div className={styles.eyebrow}>// VIEENT · VCRRM · Nhạc nền</div>
           <h1 className={styles.title}>Tính phí nhạc nền — nhiều địa điểm cùng lúc</h1>
           <p style={{ color: "var(--text-faint)", fontSize: 12.5, marginTop: -12, marginBottom: 16, lineHeight: 1.55 }}>
             Cùng công thức với phiếu khai báo VCRRM (Phụ lục II NĐ 17/2023, sửa đổi NĐ 134/2026): phí/năm = LCS ({vnd(LCS)} đ) × hệ số diện tích (có trần theo loại hình) × hệ số đô thị theo tỉnh/TP nơi kinh doanh; phí theo thời hạn = phí/năm ÷ 12 × số tháng; cộng GTGT {VAT * 100}%. Chỉ là mức tham khảo — VCRRM chốt theo thực tế. Chưa gồm quyền tác giả (VCPMC).
@@ -194,6 +194,6 @@ export default function VcrrmFeePage() {
           </p>
         </div>
       </div>
-    </AppShell>
+    </>
   );
 }
