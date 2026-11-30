@@ -225,11 +225,14 @@ function ReleaseCard({ r, joins }) {
   const opsP = computeOperationProgress(r);
   const mktP = computeMarketingProgress(r, joins);
   const legalP = computeLegalProgress(r, joins);
+  // Round 725: small corner tag — EP / Album (from the product type), or Kho nhạc when the package says so
+  const typeTag = r.single_album_ep === "EP" ? "EP" : r.single_album_ep === "Album" ? "Album" : /kho\s*nh[aạ]c/i.test(r.project_type || "") ? "Kho nhạc" : "";
   return (
     <Link
         href={`/releases/${r.id}`}
       style={{
         display: "block",
+        position: "relative",
         background: "var(--bg)",
         border: "1px solid var(--border)",
         borderRadius: 6,
@@ -238,7 +241,10 @@ function ReleaseCard({ r, joins }) {
         color: "var(--text)",
       }}
     >
-      <div style={{ fontSize: 12, fontWeight: 700 }}>{r.title || "—"}</div>
+      {typeTag && (
+        <span title={typeTag} style={{ position: "absolute", top: 0, right: 0, padding: "1px 6px", fontSize: 9, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", color: "#fff", background: typeTag === "Album" ? "#7b3fe4" : typeTag === "EP" ? "#d6684a" : "#2a8c6a", borderRadius: "0 6px 0 6px" }}>{typeTag}</span>
+      )}
+      <div style={{ fontSize: 12, fontWeight: 700, paddingRight: typeTag ? 44 : 0 }}>{r.title || "—"}</div>
       <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{r.main_artist || "—"}</div>
       <div style={{ fontSize: 10, color: "var(--text-faint)", marginTop: 2 }}>{fmtDate(r.release_date)} · {r.did || "—"}</div>
       {/* Round 410 — "fold the package name into each entry too": this
@@ -280,7 +286,7 @@ export default function CalendarPage() {
     (async () => {
       setDayLoading(true);
       const { data } = await supabase.from("releases").select(
-        "id, did, title, main_artist, project_type, release_date, release_category, " +
+        "id, did, title, main_artist, project_type, release_date, release_category, single_album_ep, " +
           "meta_audio, meta_artwork, meta_working_files, meta_lyric, meta_mv, meta_doc, " +
           "gate_artist_profile, gate_artist_photo, gate_project_proposal, gate_pitching, gate_pre_order, " +
           "link_lbm, link_share, smartlink, link_preorder, phu_luc_gia_tri, link_phu_luc, phu_luc_ngay_gui, phu_luc_ngay_ky"
@@ -313,7 +319,7 @@ export default function CalendarPage() {
       const { data } = await supabase
         .from("releases")
         .select(
-          "id, did, title, main_artist, project_type, release_date, release_category, " +
+          "id, did, title, main_artist, project_type, release_date, release_category, single_album_ep, " +
             "meta_audio, meta_artwork, meta_working_files, meta_lyric, meta_mv, meta_doc, " +
             "gate_artist_profile, gate_artist_photo, gate_project_proposal, " +
             "gate_pitching, gate_pre_order, " +
