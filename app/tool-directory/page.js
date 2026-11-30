@@ -39,6 +39,7 @@ const HTML_TOOLS = [
   { label: "Khảo sát đào tạo", note: "Form khảo sát trước buổi đào tạo", href: "/training-survey" },
   { label: "Khảo sát team building", note: "Form khảo sát team building", href: "/team-building-survey" },
   { label: "VCRRM — tính phí nhạc nền (nhiều địa điểm)", note: "Dán nhiều cơ sở từ Excel → phí cấp phép quyền liên quan từng nơi + tổng", href: "/tools/vcrrm-fee" },
+  { label: "Concat — dựng video (thử nghiệm, thay CapCut)", note: "Phần mềm dựng video miễn phí chạy trên máy. Bản beta, đang thử nghiệm — tải từ GitHub Releases, xem hướng dẫn nội bộ trước khi dùng", href: "https://github.com/jub0t/Concat/releases" },
   { label: "Thiệp mời (Picture render)", note: "Ghi tên lên thiệp mời, công khai bằng mã truy cập", href: "/picture" },
 ];
 const EQUIPMENT_GUIDES = [
