@@ -12,8 +12,9 @@ import { GateFields, GateToggle, GateGrid, MARKETING_CHECKLIST_FIELDS, GATE_TICK
 import { META_ITEMS, REQUIRED_META_KEYS } from "../../../lib/metadataChecklist";
 import { ChoiceToggle, GEN_AI_OPTIONS } from "../../../lib/SwitchControls";
 import QuickCreate from "../../../lib/QuickCreate";
-import { LabelInput, ArtistInput } from "../../../lib/ReferenceInputs";
+import { LabelInput } from "../../../lib/ReferenceInputs";
 import ArtistTagInput from "../../../lib/ArtistTagInput";
+const splitArtists = (v) => String(v || "").split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
 import UrlField from "../../../lib/UrlField";
 import LinkLbmSourceBadge from "../../../lib/LinkLbmSourceBadge";
 import { validateLabelNameEdit } from "../../../lib/labelHelpers";
@@ -3545,19 +3546,22 @@ function TracklistSection({ releaseId, showCopyright = false, onCopyrightChange 
               placeholder="Track name"
               onChange={(e) => updateTrack(t, "track_name", e.target.value)}
             />
-            <ArtistInput
+            {/* Round 725: per-track artists as TAGS (same picker as the release's Main / Feature Artist); stored as "A, B" text like the release-level field */}
+            <ArtistTagInput
               styles={styles}
-              value={t.main_artist || ""}
-              onChange={(v) => updateTrack(t, "main_artist", v)}
+              value={splitArtists(t.main_artist)}
+              onChange={(tags) => updateTrack(t, "main_artist", tags.join(", "))}
               artists={artistsList}
               placeholder="Main artist"
+              onArtistCreated={(a) => setArtistsList((prev) => [...prev, a])}
             />
-            <ArtistInput
+            <ArtistTagInput
               styles={styles}
-              value={t.feature_artist || ""}
-              onChange={(v) => updateTrack(t, "feature_artist", v)}
+              value={splitArtists(t.feature_artist)}
+              onChange={(tags) => updateTrack(t, "feature_artist", tags.join(", "))}
               artists={artistsList}
               placeholder="Feature artist"
+              onArtistCreated={(a) => setArtistsList((prev) => [...prev, a])}
             />
             <button onClick={() => removeTrack(t)} className={styles.btnSmall} style={{ padding: "4px 8px" }} title="Remove track">✕</button>
           </div>
