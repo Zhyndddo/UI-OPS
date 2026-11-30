@@ -40,6 +40,7 @@ const HTML_TOOLS = [
   { label: "Khảo sát team building", note: "Form khảo sát team building", href: "/team-building-survey" },
   { label: "VCRRM — tính phí nhạc nền (nhiều địa điểm)", note: "Dán nhiều cơ sở từ Excel → phí cấp phép quyền liên quan từng nơi + tổng", href: "/tools/vcrrm-fee" },
   { label: "Concat — dựng video (thử nghiệm, thay CapCut)", note: "Phần mềm dựng video miễn phí chạy trên máy. Bản beta, đang thử nghiệm — tải từ GitHub Releases, xem hướng dẫn nội bộ trước khi dùng", href: "https://github.com/jub0t/Concat/releases" },
+  { label: "Spotify — hướng dẫn nhập metadata (AR / OPS)", note: "Spotify Music Metadata Style Guide v2.2.0 (PDF): quy tắc tên, loại Single/EP/Album, artist, ...", href: "https://assets.ctfassets.net/jtdj514wr91r/2MCgL0vUEcl8MJijHPcLG1/17e8114c81872a85a34dca6b9f4e5f41/Spotify_Music_Metadata_Style_Guide_V2.2.0.pdf" },
   { label: "Thiệp mời (Picture render)", note: "Ghi tên lên thiệp mời, công khai bằng mã truy cập", href: "/picture" },
 ];
 const EQUIPMENT_GUIDES = [

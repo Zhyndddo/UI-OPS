@@ -17,6 +17,7 @@ import { logRights, ensureRightsTicket } from "../../../lib/rightsLog";
 import { countHits, addHit, clientIp } from "../../../lib/eventRateLimit";
 import { cleanReleaseInfo } from "../../../lib/releaseInfoForm";
 import { infoFileName } from "../../../lib/releaseInfoDocs";
+import { logAndNotifyDeclaration } from "../../../lib/tgFormNotice";
 import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder } from "../../../lib/releaseDriveFolder";
 
 export const maxDuration = 30;
@@ -26,7 +27,7 @@ const clean = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim()
 const MAX_PDF = 4 * 1024 * 1024;
 
 async function loadRelease(id) {
-  const { data } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, publishing_composer").eq("id", id).maybeSingle();
+  const { data } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, publishing_composer, release_date, single_album_ep, drive_link").eq("id", id).maybeSingle();
   return data || null;
 }
 
@@ -412,5 +413,12 @@ export async function POST(request) {
   const [pdfUrl, emailed, holderMailed] = await Promise.all([uploadDrive(), sendMail(), sendHolder(), sendOld(), sendNotify()]);
   const upd = { ...(pdfUrl ? { pdf_url: pdfUrl } : {}), ...(tkt?.id ? { ticket_id: tkt.id } : {}), ...(infoPdfUrl && infoDraft ? { info: { ...infoDraft, _pdf_url: infoPdfUrl } } : {}) };
   if (Object.keys(upd).length) await supabaseAdmin.from("rights_declarations").update(upd).eq("id", id);
+  try {   // Round 727: Excel log row + Friday message in the AR group topic (best effort)
+    await logAndNotifyDeclaration({
+      id, title: d.song_title, performer: d.performer, composer: d.composer, type: info?.release_type || rel?.single_album_ep || "", releaseDate: info?.release_date || rel?.release_date || "",
+      label: info?.label || "", sender: d.signer_name, role: d.signer_role || "", email: d.contact_email || "", owned: d.owned, licensed: d.licensed, replaced: replaced ? "có" : "",
+      pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "",
+    });
+  } catch (e) { console.error("[rights-declaration] notice failed:", e.message); }
   return NextResponse.json({ ok: true, pdfSaved: !!pdfUrl, emailed, signRequested: sign.status === "sent", signTest: sign.test, holderMailed, replaced: !!replaced }, { headers: noStore });
 }
