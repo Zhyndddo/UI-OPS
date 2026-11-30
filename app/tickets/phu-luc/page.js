@@ -228,7 +228,7 @@ export default function PhuLucList() {
                     <td style={{ color: "var(--text-faint)", fontSize: 12 }}>{rel?.label || "—"}</td>
                     <td>
                       {rel ? (
-                        <Link href={`/releases/${rel.id}`} className={styles.rowLink}>
+                        <Link href={`/releases/${rel.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>
                           {rel.title} <span style={{ color: "var(--text-faint)" }}>({rel.did})</span>
                         </Link>
                       ) : "—"}

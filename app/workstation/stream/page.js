@@ -686,7 +686,7 @@ function StreamTable({ rows: rawRows, onUpdate, onRemove, onLink, manual, picAss
                         {folded ? "▸" : "▾"} <span style={{ color: "var(--text-faint)" }}>{trackList.length}</span>
                       </button>
                     )}
-                    <Link href={`/releases/${row.release.id}`} className={styles.rowLink}>{row.release.title}</Link>
+                    <Link href={`/releases/${row.release.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{row.release.title}</Link>
                     <span style={{ color: "var(--text-faint)" }}> — {row.release.main_artist} · {fmtDate(row.release.release_date)}</span>
                   </div>
                 )}

@@ -605,7 +605,7 @@ function ReportPageInner() {
                       <tbody>
                         {atRiskReleases.slice(0, 20).map((r) => (
                           <tr key={r.id}>
-                            <td><Link href={`/releases/${r.id}`} className={styles.rowLink}>{r.title}</Link> <span style={{ color: "var(--text-faint)", fontSize: 11 }}>· {r.main_artist}</span></td>
+                            <td><Link href={`/releases/${r.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{r.title}</Link> <span style={{ color: "var(--text-faint)", fontSize: 11 }}>· {r.main_artist}</span></td>
                             <td style={{ fontSize: 12 }}>{r.label}</td>
                             <td style={{ fontSize: 12, color: "#ff8a80" }}>{fmtDate(r.release_date)}</td>
                             <td style={{ fontSize: 12 }}>{r.project_type}</td>
@@ -642,7 +642,7 @@ function ReportPageInner() {
                       <tbody>
                         {readyNotSent.slice(0, 20).map((r) => (
                           <tr key={r.id}>
-                            <td><Link href={`/releases/${r.id}`} className={styles.rowLink}>{r.title}</Link> <span style={{ color: "var(--text-faint)", fontSize: 11 }}>· {r.main_artist}</span></td>
+                            <td><Link href={`/releases/${r.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{r.title}</Link> <span style={{ color: "var(--text-faint)", fontSize: 11 }}>· {r.main_artist}</span></td>
                             <td style={{ fontSize: 12 }}>{r.label}</td>
                             <td style={{ fontSize: 12 }}>{fmtDate(r.release_date)}</td>
                           </tr>
@@ -672,7 +672,7 @@ function ReportPageInner() {
                       <tbody>
                         {topByValue.map((r) => (
                           <tr key={r.id}>
-                            <td><Link href={`/releases/${r.id}`} className={styles.rowLink}>{r.title}</Link> <span style={{ color: "var(--text-faint)", fontSize: 11 }}>· {r.main_artist}</span></td>
+                            <td><Link href={`/releases/${r.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{r.title}</Link> <span style={{ color: "var(--text-faint)", fontSize: 11 }}>· {r.main_artist}</span></td>
                             <td style={{ fontSize: 12 }}>{r.label}</td>
                             <td style={{ fontSize: 12, fontWeight: 700 }}>{fmtVnd(r.package_total_value)}</td>
                             <td style={{ fontSize: 12 }}>{fmtVnd(r.package_vieent_support)}</td>

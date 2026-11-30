@@ -2101,7 +2101,7 @@ function ViralPostsPanel({ styles, profiles }) {
                 return (
                   <tr key={r.id}>
                     <td style={{ minWidth: 160 }}>
-                      <Link href={`/releases/${r.id}`} className={styles.rowLink}>{r.title}</Link>
+                      <Link href={`/releases/${r.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{r.title}</Link>
                       <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{r.main_artist} · {r.did}</div>
                     </td>
                     <td style={{ fontSize: 12 }}>{packageNameByRelease[r.id] || "—"}</td>

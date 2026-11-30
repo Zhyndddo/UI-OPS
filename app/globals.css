@@ -463,3 +463,10 @@ input[type="checkbox"][data-switch]::after {
   background: var(--text-muted); transition: transform 0.15s, background 0.15s;
 }
 input[type="checkbox"][data-switch]:checked::after { transform: translateX(18px); background: var(--accent-on, #0a0a0a); }
+
+
+/* Round 727 — product-title colour in table views (class .productTitle in shared.module.css). */
+:root { --title-hl: #ff9a3d; }
+[data-theme="light"] { --title-hl: #b34700; }
+[data-noeltheme="1"][data-theme="light"] { --title-hl: #a3142b; }
+[data-noeltheme="1"][data-theme="dark"], [data-noeltheme="1"][data-theme="zhyn"] { --title-hl: #7cc4ff; }

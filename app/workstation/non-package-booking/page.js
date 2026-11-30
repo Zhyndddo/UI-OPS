@@ -360,7 +360,7 @@ export default function NonPackageBooking() {
                     <tr key={row.key}>
                       <td style={{ minWidth: 160 }}>
                         {row.release ? (
-                          <Link href={`/releases/${row.release.id}`} className={styles.rowLink}>{row.release.title}</Link>
+                          <Link href={`/releases/${row.release.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{row.release.title}</Link>
                         ) : (
                           <span>{row.label}</span>
                         )}

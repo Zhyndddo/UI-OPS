@@ -182,7 +182,7 @@ export default function SplitShareTicketList() {
                     <tr key={t.id} onClick={handleRowClick} style={{ cursor: "pointer" }}>
                       <td>
                         {rel ? (
-                          <Link href={`/releases/${rel.id}`} className={styles.rowLink}>
+                          <Link href={`/releases/${rel.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>
                             {rel.title} <span style={{ color: "var(--text-faint)" }}>({rel.did})</span>
                           </Link>
                         ) : (

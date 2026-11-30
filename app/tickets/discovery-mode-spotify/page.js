@@ -175,7 +175,7 @@ export default function DiscoveryModeSpotifyTicketList() {
                       <td>
                         {release ? (
                           <>
-                            <Link href={`/releases/${release.id}`} className={styles.rowLink}>{release.title}</Link>
+                            <Link href={`/releases/${release.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{release.title}</Link>
                             <div style={{ fontSize: 11, color: "var(--text-faint)", whiteSpace: "nowrap" }}>{release.main_artist} · {release.did} · {fmtDate(release.release_date)}</div>
                           </>
                         ) : (

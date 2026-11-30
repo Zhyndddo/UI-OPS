@@ -230,6 +230,17 @@
 /* Round 472 — release title inside a row tinted by rowHighlightColor() (yellow
    today / light blue this week). Used with .rowLink. Colour comes from the theme
    variable so dark themes get a readable deep orange instead of white. */
+/* Round 727 — product title in table views stands out from the table: bright orange (dark themes) / dark orange (light);
+   Noel theme: bright blue (dark) / dark red (light). Colours are the --title-hl variables in globals.css. */
+.productTitle {
+  color: var(--title-hl, var(--accent));
+  font-weight: 700;
+}
+.productTitle:hover {
+  color: var(--title-hl, var(--accent));
+  text-decoration: underline;
+}
+
 .rowLinkOnDate {
   color: var(--date-highlight-link, inherit);
   font-weight: 700;

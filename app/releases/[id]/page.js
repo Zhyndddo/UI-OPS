@@ -2847,7 +2847,7 @@ function OverviewTab({ form, release, update, metaDone, requiredMetaDone, requir
               <div className={styles.subheading} style={{ marginTop: 0 }}>Trạng Thái Gói (Loại Dự Án)</div>
               <p style={{ fontSize: 13, color: "var(--text-faint)", marginBottom: 0 }}>
                 This release inherits its package from{" "}
-                <Link href={`/releases/${pseudoParent.id}`} className={styles.rowLink}>{pseudoParent.title} ({pseudoParent.did})</Link>
+                <Link href={`/releases/${pseudoParent.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{pseudoParent.title} ({pseudoParent.did})</Link>
                 {" "}— see "Package (Inherited)" below.
               </p>
             </>
@@ -2978,7 +2978,7 @@ function OverviewTab({ form, release, update, metaDone, requiredMetaDone, requir
         )}
         {pseudoParent && (
           <p style={{ fontSize: 11, color: "var(--success-fg, #7ee6a8)", marginTop: 6 }}>
-            ✓ Linked to <Link href={`/releases/${pseudoParent.id}`} className={styles.rowLink}>{pseudoParent.title} ({pseudoParent.did})</Link> — package/magic link below are inherited live from that release, not saved separately here.
+            ✓ Linked to <Link href={`/releases/${pseudoParent.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{pseudoParent.title} ({pseudoParent.did})</Link> — package/magic link below are inherited live from that release, not saved separately here.
           </p>
         )}
       </div>
@@ -3968,7 +3968,7 @@ function MediaBookingTab({ form, update, onSave, saving, entries, categories, pa
         <p style={{ fontSize: 13, color: "var(--text-faint)" }}>
           This release is a pseudo-package track — its package is built and managed on the parent
           EP/Album, not here. See{" "}
-          <Link href={`/releases/${pseudoParent.id}`} className={styles.rowLink}>{pseudoParent.title} ({pseudoParent.did})</Link>.
+          <Link href={`/releases/${pseudoParent.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{pseudoParent.title} ({pseudoParent.did})</Link>.
         </p>
       </div>
     );

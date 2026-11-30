@@ -137,7 +137,7 @@ export default function PitchingTicketList() {
                       <td style={{ fontSize: 12 }}>
                         {release ? (
                           <>
-                            <Link href={`/releases/${release.id}`} className={styles.rowLink}>
+                            <Link href={`/releases/${release.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>
                               {release.title} — {release.main_artist}
                             </Link>
                             {/* Round 146 — item 3: URL LBM as a clickable

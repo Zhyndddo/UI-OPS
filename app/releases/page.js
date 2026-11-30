@@ -1071,7 +1071,7 @@ export default function ReleasesDashboard() {
             onMouseEnter={(e) => { setHoverRelease(r); setHoverPos({ x: e.clientX, y: e.clientY }); }}
             onMouseLeave={() => setHoverRelease(null)}
           >
-            <Link href={`/releases/${r.id}`} className={styles.rowLink}>{r.title}</Link>
+            <Link href={`/releases/${r.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{r.title}</Link>
             {r.cancelled_at && <span className={styles.pill} style={{ marginLeft: 6, fontSize: 9, background: "rgba(255,80,80,0.18)", color: "#ff6b6b" }} title={r.cancel_reason || "Cancelled"}>CANCELLED</span>}
             {r.pseudo_package_parent_did && albumNameByDid.get(r.pseudo_package_parent_did) && (
               <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>

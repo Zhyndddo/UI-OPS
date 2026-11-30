@@ -179,7 +179,7 @@ export default function PublishingList() {
                     <td>{fmtDate(t.created_at)}</td>
                     <td>
                       {rel ? (
-                        <Link href={`/releases/${rel.id}`} className={styles.rowLink}>
+                        <Link href={`/releases/${rel.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>
                           {rel.title} <span style={{ color: "var(--text-faint)" }}>({rel.did})</span>
                         </Link>
                       ) : "—"}

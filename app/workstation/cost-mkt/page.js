@@ -1532,7 +1532,7 @@ export default function WorkstationCostMkt() {
                         <td className={`${styles.stickyName} ${showOverrideColumn ? styles.stickyLeadOffset : ""}`} style={{ minWidth: 160 }}>
                           {release.isNonDid
                             ? <span className={styles.rowLink} title="Non-DID product">{release.title}</span>
-                            : <Link href={`/releases/${release.id}`} className={styles.rowLink}>{release.title}</Link>}
+                            : <Link href={`/releases/${release.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{release.title}</Link>}
                           <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{release.isNonDid ? `Non-DID · ${release.did}` : release.main_artist}</div>
                         </td>
                         <td style={{ minWidth: 110, fontSize: 12 }}>
@@ -1651,7 +1651,7 @@ function AllOverview({ rows, channelKind, amountFor, labelOf, monthFilterActive 
           {rows.map((r) => (
             <tr key={`${r.release.id}:${r.brandName}`}>
               <td style={{ minWidth: 160 }}>
-                {r.release.isNonDid ? <span className={styles.rowLink}>{r.release.title}</span> : <Link href={`/releases/${r.release.id}`} className={styles.rowLink}>{r.release.title}</Link>}
+                {r.release.isNonDid ? <span className={`${styles.rowLink} ${styles.productTitle}`}>{r.release.title}</span> : <Link href={`/releases/${r.release.id}`} className={`${styles.rowLink} ${styles.productTitle}`}>{r.release.title}</Link>}
                 <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{r.release.isNonDid ? `Non-DID · ${r.release.did}` : r.release.main_artist}</div>
               </td>
               <td style={{ fontSize: 12, whiteSpace: "nowrap" }}>{channelKind === "tiktok" ? shortPartnerLabel(r.brandName) : r.brandName}</td>
