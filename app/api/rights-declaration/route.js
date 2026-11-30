@@ -16,6 +16,7 @@ import { textKey, artistKeyOf, maskEmail } from "../../../lib/rightsKey";
 import { logRights, ensureRightsTicket } from "../../../lib/rightsLog";
 import { countHits, addHit, clientIp } from "../../../lib/eventRateLimit";
 import { cleanReleaseInfo } from "../../../lib/releaseInfoForm";
+import { infoFileName } from "../../../lib/releaseInfoDocs";
 import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder } from "../../../lib/releaseDriveFolder";
 
 export const maxDuration = 30;
@@ -98,7 +99,7 @@ const esc = (x) => String(x || "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "
 const ok = (o) => NextResponse.json({ ok: true, ...o }, { headers: noStore });
 const rightsText = (row) => {
   const L = (o) => RIGHTS.filter((r) => o?.[r.key]).map((r) => r.vi).join(", ") || "—";
-  return `<table style="border-collapse:collapse;font-size:13px">${[["Bài hát", row.song_title], ["Sáng tác", row.composer], ["Trình bày", row.performer], ["Producer", row.producer], ["Mixer", row.mixer], ["Quyền sở hữu", L(row.owned)], ["Quyền được cấp phép", L(row.licensed)], ["Nền tảng", row.platforms === "all" ? "Tất cả" : row.platforms_note || "Một số"], ["Thời hạn đăng tải", row.term === "perpetual" ? "Vĩnh viễn" : `Có thời hạn ${row.term_note || ""}`], ["Người ký", row.signer_name], ["Ngày khai báo", new Date(row.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })]].map(([k, v]) => `<tr><td style="padding:3px 12px 3px 0;color:#666">${k}</td><td style="padding:3px 0"><b>${esc(v || "—")}</b></td></tr>`).join("")}</table>${row.pdf_url ? `<p><a href="${esc(row.pdf_url)}">Mở bản PDF đã khai báo</a></p>` : ""}`;
+  return `<table style="border-collapse:collapse;font-size:13px">${[["Bài hát", row.song_title], ["Sáng tác", row.composer], ["Trình bày", row.performer], ["Producer", row.producer], ["Mixer", row.mixer], ["Quyền sở hữu", L(row.owned)], ["Quyền được cấp phép", L(row.licensed)], ["Nền tảng", row.platforms === "all" ? "Tất cả" : row.platforms_note || "Một số"], ["Thời hạn đăng tải", row.term === "perpetual" ? "Vĩnh viễn" : `Có thời hạn ${row.term_note || ""}`], ["Người gửi", row.signer_name], ["Chức vụ", row.signer_role || row.info?.sender_role || "—"], ["Email", row.contact_email || "—"], ["Ngày khai báo", new Date(row.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })]].map(([k, v]) => `<tr><td style="padding:3px 12px 3px 0;color:#666">${k}</td><td style="padding:3px 0"><b>${esc(v || "—")}</b></td></tr>`).join("")}</table>${row.pdf_url ? `<p><a href="${esc(row.pdf_url)}">Mở bản PDF đã khai báo</a></p>` : ""}`;
 };
 async function dupStep(request, body, ip) {
   const c = unsign(body.claim, "claim");
@@ -248,6 +249,10 @@ export async function POST(request) {
   }
 
   const b64 = String(body.pdfBase64 || "");
+  // Round 725: the info part is a SECOND, separate PDF (only when the combined form was used). Validated like the rights PDF.
+  let ib64 = String(body.infoPdfBase64 || "");
+  { const ib = ib64 ? Buffer.from(ib64, "base64") : null; if (!(ib && ib.length > 100 && ib.length <= MAX_PDF && ib[0] === 0x25 && ib[1] === 0x50 && ib[2] === 0x44 && ib[3] === 0x46)) ib64 = ""; }
+  let infoPdfUrl = null;
   const id = randomUUID();
 
   // 0) right holder must sign (licensed rights): Dropbox Sign request FIRST, so if it fails nothing is stored and the form keeps its data
@@ -295,12 +300,24 @@ export async function POST(request) {
         const j = await res.json().catch(() => null);
         if (j?.ok && j.url) pdfUrl = j.url;
       } catch (e) { /* the declaration is still saved; AR sees "no PDF" */ } finally { clearTimeout(timer); }
+      if (ib64) {
+        try {
+          const ctrl2 = new AbortController(); const timer2 = setTimeout(() => ctrl2.abort(), 22000);
+          const res2 = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", signal: ctrl2.signal,
+            body: JSON.stringify({ secret, filename: filename.replace(/^KhaiBao_/, "ThongTinPhatHanh_"), mimeType: "application/pdf", dataBase64: ib64, subfolder: "rights-declarations" }) });
+          const j2 = await res2.json().catch(() => null); clearTimeout(timer2);
+          if (j2?.ok && j2.url) infoPdfUrl = j2.url;
+        } catch (e) { /* ignore: the file is still emailed */ }
+      }
       // Round 725: product already known -> the PDF also goes into that product's own Drive folder (never blocks the submit)
       if (pdfUrl && rel?.id) {
         try {
           await createReleaseFolder(supabaseAdmin, rel.id);
           const rp = await resolveReleasePath(supabaseAdmin, rel.id);
-          if (rp.ok) await callDrive({ action: "releaseSaveFile", ...rp.path, fileName: `Khai bao ban quyen - ${d.song_title || "bai hat"}.pdf`, mimeType: "application/pdf", dataBase64: b64 }, 25000);
+          if (rp.ok) {
+            await callDrive({ action: "releaseSaveFile", ...rp.path, fileName: `Khai bao ban quyen - ${d.song_title || "bai hat"}.pdf`, mimeType: "application/pdf", dataBase64: b64 }, 25000);
+            if (ib64) await callDrive({ action: "releaseSaveFile", ...rp.path, fileName: infoFileName(info || { song_title: d.song_title, performer: d.performer }) + ".pdf", mimeType: "application/pdf", dataBase64: ib64 }, 25000);
+          }
         } catch (e) { /* ignore */ }
       }
     }
@@ -313,7 +330,7 @@ export async function POST(request) {
     id, holder_name: d.holder_name || null, holder_email: d.holder_email || null, sign_request_id: sign.id, sign_status: sign.status, sign_test: sign.test, sign_provider: sign.provider,
     release_id: rel?.id || null, song_title: d.song_title, composer: d.composer, performer: d.performer, producer: d.producer, mixer: d.mixer,
     owned: d.owned, licensed: d.licensed, licensed_until: d.licensed_until, contact_email: d.contact_email || null, proof: d.proof || null, platforms: d.platforms || null, platforms_note: d.platforms_note || null,
-    term: d.term, term_note: d.term_note || null, signer_name: d.signer_name, pdf_url: null, ...(infoDraft ? { info: infoDraft } : {}),
+    term: d.term, term_note: d.term_note || null, signer_name: d.signer_name, signer_role: d.signer_role || null, pdf_url: null, ...(infoDraft ? { info: infoDraft } : {}),
     title_key: tk, artist_key: ak, change_reason: replaced ? reason : null,
     verify_audit: (({ x, ...rest }) => ({ ...rest, submit_ip: ip, submit_at: new Date().toISOString() }))(au),
     pdf_sha256: b64 ? sha256Hex(Buffer.from(b64, "base64")) : null, consent_at: au.consent_at,
@@ -322,7 +339,7 @@ export async function POST(request) {
   // Round 637 hotfix: if the Round 637 SQL has not been run yet (unknown column), save without the two new fields instead of failing.
   if (error && /licensed_until|contact_email|schema cache|column/i.test(error.message || "")) {
     const old = { ...row };
-    for (const k of ["licensed_until", "contact_email", "holder_name", "holder_email", "sign_request_id", "sign_status", "sign_test", "sign_provider", "verify_audit", "pdf_sha256", "consent_at", "title_key", "artist_key", "change_reason", "info"]) delete old[k];
+    for (const k of ["licensed_until", "contact_email", "holder_name", "holder_email", "sign_request_id", "sign_status", "sign_test", "sign_provider", "verify_audit", "pdf_sha256", "consent_at", "title_key", "artist_key", "change_reason", "info", "signer_role"]) delete old[k];
     ({ error } = await supabaseAdmin.from("rights_declarations").insert(old));
   }
   if (error) {
@@ -352,8 +369,8 @@ export async function POST(request) {
       await mail.transport.sendMail({
         from: mail.from, replyTo: mail.replyTo, to: d.contact_email,
         subject: `VIEENT — Bản khai báo bản quyền: ${d.song_title}`.slice(0, 150),
-        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>VIEENT đã nhận khai báo bản quyền cho ca khúc <b>${esc(d.song_title)}</b>. Bản PDF đính kèm email này.</p>${replaced ? `<p>Khai báo này <b>thay thế</b> khai báo trước đó của bài hát. Lý do: ${esc(reason)}</p>` : ""}${needsHolder ? `<p>Chủ sở hữu quyền (${esc(d.holder_name)}) sẽ nhận email yêu cầu ký xác nhận.</p>` : ""}<p style="font-size:12px;color:#666">Email đã xác minh bằng mã lúc ${esc(au.verified_at)} · IP ${esc(au.ip)} · SHA-256 nội dung: ${esc(au.form_hash)}</p><p>Bộ phận AR sẽ kiểm tra và xác nhận. Lưu ý: thiếu xác nhận nào, bài hát sẽ chưa được phát hành.</p></div>`,
-        attachments: [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }],
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>VIEENT đã nhận khai báo bản quyền cho ca khúc <b>${esc(d.song_title)}</b>. Bản PDF đính kèm email này.</p>${replaced ? `<p>Khai báo này <b>thay thế</b> khai báo trước đó của bài hát. Lý do: ${esc(reason)}</p>` : ""}${needsHolder ? `<p>Chủ sở hữu quyền (${esc(d.holder_name)}) sẽ nhận email yêu cầu ký xác nhận.</p>` : ""}<p>Bộ phận AR sẽ kiểm tra và xác nhận. Lưu ý: thiếu xác nhận nào, bài hát sẽ chưa được phát hành.</p></div>`,
+        attachments: [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }, ...(ib64 ? [{ filename: "Thong-tin-phat-hanh.pdf", content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
       });
       emailed = true;
     } catch (e) { /* page falls back to downloading */ }
@@ -370,8 +387,8 @@ export async function POST(request) {
       await m.transport.sendMail({
         from: m.from, replyTo: d.contact_email || m.replyTo, to,
         subject: `${body.infoDemo ? "[DEMO] " : ""}[Khai báo bản quyền] ${replaced ? "THAY THẾ — " : ""}${d.song_title} — ${d.performer || ""}`.slice(0, 170),
-        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có khai báo bản quyền ${replaced ? "<b>thay thế khai báo cũ</b> " : "mới "}cho ca khúc <b>${esc(d.song_title)}</b>${d.performer ? ` — ${esc(d.performer)}` : ""}.</p>${rightsText({ ...row, id, created_at: new Date().toISOString() })}<p>Người ký: <b>${esc(d.signer_name)}</b> · Email: ${esc(d.contact_email || "—")}${replaced ? `<br>Lý do thay đổi: ${esc(reason)}` : ""}</p><p><a href="${esc(siteOrigin(request))}/tickets/khai-bao-ban-quyen">Mở ticket Khai báo bản quyền</a></p><p style="font-size:12px;color:#666">Email xác minh bằng mã lúc ${esc(au.verified_at)} · IP ${esc(au.ip)}</p></div>`,
-        attachments: b64 ? [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }] : [],
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có khai báo bản quyền ${replaced ? "<b>thay thế khai báo cũ</b> " : "mới "}cho ca khúc <b>${esc(d.song_title)}</b>${d.performer ? ` — ${esc(d.performer)}` : ""}.</p>${rightsText({ ...row, id, created_at: new Date().toISOString() })}<p>Người gửi: <b>${esc(d.signer_name)}</b>${d.signer_role ? ` (${esc(d.signer_role)})` : ""} · Email: ${esc(d.contact_email || "—")}${replaced ? `<br>Lý do thay đổi: ${esc(reason)}` : ""}</p><p><a href="${esc(siteOrigin(request))}/tickets/khai-bao-ban-quyen">Mở ticket Khai báo bản quyền</a></p></div>`,
+        attachments: [...(b64 ? [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }] : []), ...(ib64 ? [{ filename: "Thong-tin-phat-hanh.pdf", content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
       });
       return true;
     } catch (e) { console.error("[rights-declaration] notify mail failed:", e.message); return false; }
@@ -393,7 +410,7 @@ export async function POST(request) {
     } catch (e) { console.error("[rights-declaration] old-email notice failed:", e.message); return false; }
   };
   const [pdfUrl, emailed, holderMailed] = await Promise.all([uploadDrive(), sendMail(), sendHolder(), sendOld(), sendNotify()]);
-  const upd = { ...(pdfUrl ? { pdf_url: pdfUrl } : {}), ...(tkt?.id ? { ticket_id: tkt.id } : {}) };
+  const upd = { ...(pdfUrl ? { pdf_url: pdfUrl } : {}), ...(tkt?.id ? { ticket_id: tkt.id } : {}), ...(infoPdfUrl && infoDraft ? { info: { ...infoDraft, _pdf_url: infoPdfUrl } } : {}) };
   if (Object.keys(upd).length) await supabaseAdmin.from("rights_declarations").update(upd).eq("id", id);
   return NextResponse.json({ ok: true, pdfSaved: !!pdfUrl, emailed, signRequested: sign.status === "sent", signTest: sign.test, holderMailed, replaced: !!replaced }, { headers: noStore });
 }

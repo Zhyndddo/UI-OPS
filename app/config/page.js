@@ -9,6 +9,7 @@ import TeamAccessSection from "../../lib/TeamAccessSection";
 import { canEditTeamAccess } from "../../lib/teamAccess";
 import { ROLES, ROLE_LABELS, isDev as isDevRole, isAdminOrAbove, canManageOrgConfig, canManageTeamMembers, assignableRoles, scopeableTeamMembers } from "../../lib/permissions";
 import { filterProfilesByTeam } from "../../lib/workstationHelpers";
+import { CAPABILITIES, roleGrants, effectiveExtras, holds } from "../../lib/capabilities";
 import { rosterQuery } from "../../lib/roster";
 import PicTagInput from "../../lib/PicTagInput";
 import { TRO_GIA_BOOKING_SETTING_KEY, DEFAULT_TRO_GIA_BOOKING_ITEMS, parseTroGiaBookingItems } from "../../lib/troGiaBooking";
@@ -291,6 +292,17 @@ function TeamSection({ profile }) {
   // spot that form used to occupy.
   const [addOpen, setAddOpen] = useState(false);
   const [search, setSearch] = useState("");
+  // Round 726 — per-person permission popup (role grants + extras)
+  const [permFor, setPermFor] = useState(null);
+  const [permMsg, setPermMsg] = useState(null);
+  const canEditPerms = isAdminOrAbove(profile);
+  async function saveExtras(p, list) {
+    setPermMsg(null);
+    const { error: e } = await supabase.from("profiles").update({ extra_permissions: list }).eq("id", p.id);
+    if (e) { setPermMsg("Không lưu được: " + e.message + " (đã chạy SQL add-round726-extra-permissions chưa?)"); return; }
+    setProfiles((prev) => prev.map((x) => (x.id === p.id ? { ...x, extra_permissions: list } : x)));
+    setPermFor((cur) => (cur && cur.id === p.id ? { ...cur, extra_permissions: list } : cur));
+  }
   // Round 449 — sortable column headers, per explicit request ("allow to
   // sort by the column titles"). Click a header to sort by it ascending;
   // click the same one again to flip to descending; click a different
@@ -568,6 +580,16 @@ function TeamSection({ profile }) {
                   >
                     {roleOptions.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                   </select>
+                  <button
+                    onClick={() => { setPermMsg(null); setPermFor(p); }}
+                    title="Xem / thêm quyền của người này"
+                    style={{ marginLeft: 6, padding: "3px 8px", fontSize: 11, borderRadius: 999, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text)", cursor: "pointer" }}
+                  >
+                    Quyền
+                    {effectiveExtras(p).length > 0 && (
+                      <span style={{ marginLeft: 6, padding: "1px 6px", borderRadius: 999, background: "#ff8a00", color: "#fff", fontWeight: 600 }}>+{effectiveExtras(p).length}</span>
+                    )}
+                  </button>
                 </td>
                 <td>
                   {p.role === "dev" ? (
@@ -653,6 +675,55 @@ function TeamSection({ profile }) {
           </tbody>
         </table>
       )}
+
+      {permFor && (() => {
+        const person = permFor;
+        const grants = roleGrants(person);
+        const extras = Array.isArray(person.extra_permissions) ? person.extra_permissions : [];
+        const groups = [...new Set(CAPABILITIES.map((c) => c.group))];
+        return (
+          <>
+            <div onClick={() => setPermFor(null)} style={{ position: "fixed", inset: 0, zIndex: 399, background: "rgba(0,0,0,0.5)" }} />
+            <div style={{ position: "fixed", zIndex: 400, top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "min(560px, 94vw)", maxHeight: "85vh", overflowY: "auto", background: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 12, padding: 18 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+                <h3 style={{ margin: 0, fontSize: 16 }}>Quyền của {person.name}</h3>
+                <button onClick={() => setPermFor(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-faint)", fontSize: 16 }}>✕</button>
+              </div>
+              <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 12 }}>
+                Role: <b>{ROLE_LABELS[person.role] || person.role}</b>. Quyền theo role/team hiện xám; quyền thêm có tag cam. {canEditPerms ? "Bạn chỉ thêm được quyền mà chính bạn đang có." : "Chỉ Admin trở lên mới thêm / bỏ quyền."}
+              </div>
+              {permMsg && <div style={{ fontSize: 12, color: "var(--danger-fg, #c0392b)", marginBottom: 8 }}>{permMsg}</div>}
+              {groups.map((g) => (
+                <div key={g} style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", color: "var(--text-faint)", marginBottom: 4 }}>{g}</div>
+                  {CAPABILITIES.filter((c) => c.group === g).map((c) => {
+                    const byRole = grants[c.id];
+                    const isExtra = extras.includes(c.id) && !byRole;
+                    const mayAdd = canEditPerms && holds(profile, c.id);
+                    return (
+                      <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", borderTop: "1px solid var(--border)", opacity: byRole || isExtra ? 1 : 0.55 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 13 }}>{c.label}</div>
+                          {c.desc && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{c.desc}</div>}
+                        </div>
+                        {byRole && <span style={{ fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "var(--surface-2, rgba(128,128,128,0.15))" }}>theo role</span>}
+                        {isExtra && <span style={{ fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "#ff8a00", color: "#fff", fontWeight: 600 }}>thêm</span>}
+                        {isExtra && canEditPerms && (
+                          <button onClick={() => saveExtras(person, extras.filter((x) => x !== c.id))} style={{ fontSize: 11, border: "1px solid var(--border)", background: "none", borderRadius: 6, padding: "2px 8px", cursor: "pointer", color: "var(--text)" }}>Bỏ</button>
+                        )}
+                        {!byRole && !isExtra && (
+                          <button disabled={!mayAdd} onClick={() => saveExtras(person, [...extras, c.id])} title={mayAdd ? "" : "Bạn không có quyền này nên không thể cấp"} style={{ fontSize: 11, border: "1px solid var(--border)", background: "none", borderRadius: 6, padding: "2px 8px", cursor: mayAdd ? "pointer" : "not-allowed", color: "var(--text)" }}>+ Thêm</button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+              <div style={{ fontSize: 11, color: "var(--text-faint)" }}>Lưu ý: quyền thêm có hiệu lực ở những chỗ code dùng lib/permissions.js; các API server tự kiểm tra role riêng thì không đổi.</div>
+            </div>
+          </>
+        );
+      })()}
 
       {/* Round 261 item 4 — the add-member popup. Same form/fields/submit
           logic as before (addProfile), just moved off the page into an

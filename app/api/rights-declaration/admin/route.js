@@ -14,6 +14,7 @@ import { textKey, artistKeyOf, maskEmail } from "../../../../lib/rightsKey";
 import { logRights, setRightsTicketStatus } from "../../../../lib/rightsLog";
 import { callDrive, resolveReleasePath, createReleaseFolder, moveInboxToRelease } from "../../../../lib/releaseDriveFolder";
 import { labelKey, labelSearchText } from "../../../../lib/labelName";
+import { infoFileName } from "../../../../lib/releaseInfoDocs";
 import { saveInfoDocs } from "../../../../lib/releaseInfoDocsSave";
 
 export const maxDuration = 30;
@@ -206,6 +207,13 @@ export async function POST(request) {
         if (j?.ok) pdfCopied = j.url || true; else console.error("[rights-admin] pdf copy failed:", j?.error);
       }
     } catch (e) { console.error("[rights-admin] pdf copy failed:", e.message); }
+  }
+  const ifid = String((row.info && row.info._pdf_url) || "").match(/\/d\/([\w-]{15,})|[?&]id=([\w-]{15,})/);   // the info part is its own PDF
+  if (ifid) {
+    try {
+      const rp2 = await resolveReleasePath(supabaseAdmin, rel.id);
+      if (rp2.ok) { const { _inbox: _i, ...ans } = row.info; await callDrive({ action: "releaseCopyFile", ...rp2.path, fileId: ifid[1] || ifid[2], fileName: infoFileName(ans) + ".pdf" }, 40000); }
+    } catch (e) { console.error("[rights-admin] info pdf copy failed:", e.message); }
   }
   if (row.ticket_id) await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
   await lg("confirmed", { detail: { release_id: rel.id, pdf_copied: !!pdfCopied } });
