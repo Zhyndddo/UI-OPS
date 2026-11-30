@@ -12,7 +12,8 @@ import { rightsMailer } from "../../../../lib/mailer";
 import { makeHolderLink, sendHolderMail, siteOrigin } from "../../../../lib/rightsHolder";
 import { textKey, artistKeyOf, maskEmail } from "../../../../lib/rightsKey";
 import { logRights, setRightsTicketStatus } from "../../../../lib/rightsLog";
-import { createReleaseFolder, moveInboxToRelease } from "../../../../lib/releaseDriveFolder";
+import { callDrive, resolveReleasePath, createReleaseFolder, moveInboxToRelease } from "../../../../lib/releaseDriveFolder";
+import { labelKey, labelSearchText } from "../../../../lib/labelName";
 import { saveInfoDocs } from "../../../../lib/releaseInfoDocsSave";
 
 export const maxDuration = 30;
@@ -42,7 +43,7 @@ export async function GET(request) {
     return NextResponse.json({ releases: data || [] }, { headers: noStore });
   }
   if (q.get("labelsearch") != null) {   // Round 716 — AR matches the label typed on the form to a real label
-    const s = q.get("labelsearch").trim().replace(/[%,()]/g, " ").slice(0, 60);
+    const s = labelSearchText(q.get("labelsearch")).replace(/[%,()]/g, " ").slice(0, 60);   // Round 725: ignore the "HĐ -" prefix
     if (s.length < 2) return NextResponse.json({ labels: [] }, { headers: noStore });
     const { data } = await supabaseAdmin.from("labels").select("label_name").ilike("label_name", `%${s}%`).order("label_name").limit(15);
     return NextResponse.json({ labels: (data || []).map((x) => x.label_name).filter(Boolean) }, { headers: noStore });
@@ -66,7 +67,7 @@ export async function GET(request) {
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
   const ids = [...new Set((data || []).map((r) => r.release_id).filter(Boolean))];
-  const { data: rels } = ids.length ? await supabaseAdmin.from("releases").select("id, did, title, main_artist, label").in("id", ids) : { data: [] };
+  const { data: rels } = ids.length ? await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, drive_link").in("id", ids) : { data: [] };
   const byId = Object.fromEntries((rels || []).map((r) => [r.id, r]));
   return NextResponse.json({ rows: (data || []).map((r) => ({ ...r, release: byId[r.release_id] || null })) }, { headers: noStore });
 }
@@ -93,8 +94,8 @@ export async function POST(request) {
   if (body.action === "map_label") {   // Round 716 — a declaration whose song could not be matched: AR must match the label typed on the form to a real label
     const name = String(body.label || "").trim().slice(0, 120);
     if (!name) return NextResponse.json({ error: "Chọn label." }, { status: 400, headers: noStore });
-    const { data: lb } = await supabaseAdmin.from("labels").select("label_name").ilike("label_name", name.replace(/[%_]/g, " ")).limit(5);
-    const hit = (lb || []).find((x) => String(x.label_name).toLowerCase() === name.toLowerCase());
+    const { data: lb } = await supabaseAdmin.from("labels").select("label_name").ilike("label_name", `%${labelSearchText(name).replace(/[%_]/g, " ")}%`).limit(30);
+    const hit = (lb || []).find((x) => String(x.label_name).toLowerCase() === name.toLowerCase()) || (lb || []).find((x) => labelKey(x.label_name) === labelKey(name));
     if (!hit) return NextResponse.json({ error: "Label này không có trong danh sách Labels." }, { status: 400, headers: noStore });
     const info = { ...(row.info && typeof row.info === "object" ? row.info : {}), label_match: hit.label_name };
     const { error: ue } = await supabaseAdmin.from("rights_declarations").update({ info }).eq("id", row.id);
@@ -193,7 +194,20 @@ export async function POST(request) {
       }
     } catch (e) { console.error("[rights-admin] handout copy failed:", e.message); }
   }
+  // Round 725 — the signed PDF also goes into the product's own Drive folder (copy; the rights-declarations copy stays)
+  let pdfCopied = null;
+  const fid = String(row.pdf_url || "").match(/\/d\/([\w-]{15,})|[?&]id=([\w-]{15,})/);
+  if (fid) {
+    try {
+      await createReleaseFolder(supabaseAdmin, rel.id);
+      const rp = await resolveReleasePath(supabaseAdmin, rel.id);
+      if (rp.ok) {
+        const j = await callDrive({ action: "releaseCopyFile", ...rp.path, fileId: fid[1] || fid[2], fileName: `Khai bao ban quyen - ${row.song_title || "bai hat"}.pdf` }, 40000);
+        if (j?.ok) pdfCopied = j.url || true; else console.error("[rights-admin] pdf copy failed:", j?.error);
+      }
+    } catch (e) { console.error("[rights-admin] pdf copy failed:", e.message); }
+  }
   if (row.ticket_id) await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
-  await lg("confirmed", { detail: { release_id: rel.id } });
-  return NextResponse.json({ ok: true }, { headers: noStore });
+  await lg("confirmed", { detail: { release_id: rel.id, pdf_copied: !!pdfCopied } });
+  return NextResponse.json({ ok: true, pdfCopied: !!pdfCopied }, { headers: noStore });
 }

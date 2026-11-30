@@ -16,7 +16,7 @@ import { textKey, artistKeyOf, maskEmail } from "../../../lib/rightsKey";
 import { logRights, ensureRightsTicket } from "../../../lib/rightsLog";
 import { countHits, addHit, clientIp } from "../../../lib/eventRateLimit";
 import { cleanReleaseInfo } from "../../../lib/releaseInfoForm";
-import { moveInboxToRelease } from "../../../lib/releaseDriveFolder";
+import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder } from "../../../lib/releaseDriveFolder";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -295,6 +295,14 @@ export async function POST(request) {
         const j = await res.json().catch(() => null);
         if (j?.ok && j.url) pdfUrl = j.url;
       } catch (e) { /* the declaration is still saved; AR sees "no PDF" */ } finally { clearTimeout(timer); }
+      // Round 725: product already known -> the PDF also goes into that product's own Drive folder (never blocks the submit)
+      if (pdfUrl && rel?.id) {
+        try {
+          await createReleaseFolder(supabaseAdmin, rel.id);
+          const rp = await resolveReleasePath(supabaseAdmin, rel.id);
+          if (rp.ok) await callDrive({ action: "releaseSaveFile", ...rp.path, fileName: `Khai bao ban quyen - ${d.song_title || "bai hat"}.pdf`, mimeType: "application/pdf", dataBase64: b64 }, 25000);
+        } catch (e) { /* ignore */ }
+      }
     }
   }
   return pdfUrl;
