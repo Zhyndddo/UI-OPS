@@ -235,7 +235,8 @@ export default function StreamWorkstation() {
     const patch = { [field]: value, updated_at: new Date().toISOString() };
     setTrackMetrics((prev) => ({ ...prev, [tm.track_id]: { ...prev[tm.track_id], ...patch } }));
     const { error } = await supabase.from("release_track_stream_metrics").update(patch).eq("id", tm.id);
-    if (error) { window.alert(`Couldn't save the track number — ${error.message}`); return; }
+    if (error) { window.alert(`Couldn't save the track ${field === "stream_note" ? "note (has the Round 725 SQL been run?)" : "number"} — ${error.message}`); return; }
+    if (field === "stream_note") return;   // Round 725: a note is not a number — never rolled up into the product row
     const tracks = tracksByReleaseRef.current[tm.release_id] || [];
     const sum = tracks.reduce((a, t) => a + (Number(t.id === tm.track_id ? value : trackMetricsRef.current[t.id]?.[field]) || 0), 0);
     const parent = metricsByReleaseRef.current[tm.release_id];
@@ -616,6 +617,8 @@ function StreamTable({ rows: rawRows, onUpdate, onRemove, onLink, manual, picAss
       </div>
     )}
     <div className={styles.scrollBox} style={{ overflowX: "auto", overflowY: "auto", maxHeight: "70vh" }}>
+      {/* Round 725: clearer line between product rows (and a bit more room in the Bổ sung rows) */}
+      <style>{`.stream-sep > td { border-top: 2px solid color-mix(in srgb, var(--accent) 55%, transparent) !important; } .stream-man > td { padding-top: 10px !important; padding-bottom: 10px !important; }`}</style>
       <table className={styles.table} style={{ minWidth: 1400 }}>
         <thead>
           {/* Sticky on BOTH axes now — top:0 so the column labels stay
@@ -655,7 +658,7 @@ function StreamTable({ rows: rawRows, onUpdate, onRemove, onLink, manual, picAss
             const folded = hasTracks && collapsed.has(row.release.id);
             return (
             <Fragment key={row.release?.id || row.metrics.id || i}>
-            <tr>
+            <tr className={`${i > 0 ? "stream-sep" : ""} ${manual ? "stream-man" : ""}`}>
               <td style={{ position: "sticky", left: 0, zIndex: 1, background: "var(--bg)", borderRight: "2px solid var(--accent)", padding: "4px 10px", width: 300, minWidth: 300, maxWidth: 300 }}>
                 {manual ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -755,7 +758,9 @@ function StreamTable({ rows: rawRows, onUpdate, onRemove, onLink, manual, picAss
                       ) : null}
                     </td>
                   ))}
-                  <td />
+                  <td style={{ minWidth: 140, padding: "3px 4px" }}>
+                    {tm ? <StreamNoteCell row={{ metrics: tm }} onUpdate={(_r, key, v) => onUpdateTrack(tm, key, v)} /> : null}
+                  </td>
                 </tr>
               );
             })}
