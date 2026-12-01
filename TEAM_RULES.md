@@ -2,8 +2,8 @@
 
 ## How a person belongs to teams
 - `profiles.segment` = the ACTIVE team (what the person picked in the switcher; labels, Task Table).
-- `profiles.segment2` = second team (set by a dev in Config > Team).
-- `profiles.segments_extra` (text[]) = extra teams, Super admin only.
+- `profiles.segment2` + `profiles.segments_extra` (text[]) = the person's SECOND TEAMS, as many as needed (Round 729: anyone, not only Super admin). Config > Team saves the first pick in segment2 and the rest in segments_extra. A dev or a Super admin sets them (database guard).
+- Sub-teams are TAGS (Round 729): `profiles.subteams` (text[]), one person can carry many; `profiles.subteam` is a legacy mirror = the first tag. Read them with `profileSubteams(p)` / `hasSubteam(p, name)` (`lib/teamTypes.js`), never `p.subteam`. Names per team: `TEAM_SUBTEAMS` (OPS) in `lib/teamTypes.js` + `MARKETING_SUBTEAM_TAGS` in `lib/projectTags.js`.
 - Anyone "is in team X" if X is in ANY of those three. Never compare `profile.segment === "X"` for access or lists.
 
 ## Which helper answers which question
@@ -15,6 +15,8 @@
 | Server fan-out to a team (notifications, digests) | `teamMembersQuery(client, team, columns)` (`lib/teamMembers.js`) and the SQL function `fanout_notification` |
 | Is this person an admin | `isAdminRole(p)` (admin OR super admin), `isAdminOrAbove(p)` (+ dev) — never `role === "admin"` |
 | Dev-only | `isDev(p)` / `role === "dev"` (dev is never in PIC lists) |
+| "Sees everything" (cross-team lists, every sub-team column) | `seesAllTeams(p)` = dev OR Super admin (Round 729). Super admin is in PIC lists, dev is not |
+| May set second teams | `canSetExtraTeams(p)` = dev OR Super admin |
 
 ## Roles (low to high)
 exc (Member) < teamlead < admin < superadmin < dev. Only a dev can create/change a Super admin or set second/extra teams.

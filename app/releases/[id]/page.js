@@ -21,7 +21,7 @@ import { validateLabelNameEdit } from "../../../lib/labelHelpers";
 import { MV_TYPE_OPTIONS, LABEL_HOP_TAC_OPTIONS } from "../../../lib/pickerOptions";
 import { hopTacTagStatus, hopTacStatusColor, publishingHdDone } from "../../../lib/labelHopTacStatus";
 import PickSelect from "../../../lib/PickSelect";
-import { TICKET_TYPE_LABELS, TEAMS, REPORTING_TEAMS, hasTeam } from "../../../lib/teamTypes";
+import { TICKET_TYPE_LABELS, TEAMS, REPORTING_TEAMS, hasTeam, profileSubteams } from "../../../lib/teamTypes";
 import { buildProductNote, buildLinkshareNote, LINKSHARE_TIKTOK_OPTIONS, LINKSHARE_FACEBOOK_OPTIONS, PRIORITY_MODE_WARNING } from "../../../lib/releaseNotes";
 import { useAuth } from "../../../lib/AuthContext";
 // Round 281 — audit log / requester attribution. Only logTicketCreate and
@@ -31,7 +31,7 @@ import { useAuth } from "../../../lib/AuthContext";
 // Round 300/302 added the first one — see updateArPic below — so
 // logPicReassign is now imported too.
 import { logTicketCreate, logTicketStatusChange, logPicReassign } from "../../../lib/auditLog";
-import { isDev, isAdminOrAbove, canViewSubteamSummaryColumn, SUBTEAM_TAG_TEAM, canViewReleaseTags, canEditReleaseTags, canViewReleaseArPicReadOnly, canEditReleaseArPic } from "../../../lib/permissions";
+import { isDev, seesAllTeams, isAdminOrAbove, canViewSubteamSummaryColumn, SUBTEAM_TAG_TEAM, canViewReleaseTags, canEditReleaseTags, canViewReleaseArPicReadOnly, canEditReleaseArPic } from "../../../lib/permissions";
 import { ReleaseTagsRow, effectiveReleaseTags, getCategoryTag, getFreeTags, releaseTagInfo, releaseTagPillClass, resolveLblTag, effectiveSubteamTags, setSubteamTagValue, toggledSubteamTags } from "../../../lib/releaseTags";
 import { filterProfilesByTeam } from "../../../lib/workstationHelpers";
 import { rosterQuery } from "../../../lib/roster";
@@ -99,7 +99,7 @@ export default function ReleaseDetailPage() {
   // day-to-day tool, not a dev-only simulation shortcut. Package Runner
   // itself (the standalone page, see lib/permissions.js's
   // canRunPackageSimulator) is untouched — still dev/admin+Marketing only.
-  const canSimulate = isDev(profile) || hasTeam(profile, "AR");
+  const canSimulate = seesAllTeams(profile) || hasTeam(profile, "AR");
   // Round 121 — "reset to DEALING" undoes a resolved package decision
   // (e.g. one made via SEND INT SUPPORT PACKAGE, or a real artist pick),
   // admin+ only per explicit request — a step up from canSimulate, since
@@ -348,7 +348,7 @@ export default function ReleaseDetailPage() {
   // sees nothing here at all, same as they already see nothing for
   // Marketing's subteam columns on the Releases index.
   function renderSubteamTagControl() {
-    if (isDev(profile)) {
+    if (seesAllTeams(profile)) {   // Round 729 — dev AND Super admin edit every sub-team tag
       return (
         <DevSubteamTagButton
           form={form}
@@ -360,13 +360,20 @@ export default function ReleaseDetailPage() {
         />
       );
     }
-    if (profile?.segment === SUBTEAM_TAG_TEAM && profile?.subteam) {
+    // Round 729 — sub-teams are tags now: one toggle per Marketing tag the person carries (any of their teams)
+    const ownMarketingTags = hasTeam(profile, SUBTEAM_TAG_TEAM) ? profileSubteams(profile).filter((n) => MARKETING_SUBTEAM_TAGS.includes(n)) : [];
+    if (ownMarketingTags.length > 0) {
       return (
-        <SubteamHeaderToggle
-          name={profile.subteam}
-          on={effectiveSubteamTags(form).includes(profile.subteam)}
-          onClick={() => toggleSubteamTag(profile.subteam)}
-        />
+        <>
+          {ownMarketingTags.map((tag) => (
+            <SubteamHeaderToggle
+              key={tag}
+              name={tag}
+              on={effectiveSubteamTags(form).includes(tag)}
+              onClick={() => toggleSubteamTag(tag)}
+            />
+          ))}
+        </>
       );
     }
     if (canViewSubteamSummaryColumn(profile, SUBTEAM_TAG_TEAM)) {

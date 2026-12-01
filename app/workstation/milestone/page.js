@@ -8,7 +8,7 @@ import { fmtDate, fetchAllRows } from "../../../lib/helpers";
 import TypeSwitcher from "../../../lib/TypeSwitcher";
 import { useIsMobile } from "../../../lib/useIsMobile";
 import { useAuth } from "../../../lib/AuthContext";
-import { isDev, isTeamLeadOrAbove } from "../../../lib/permissions";
+import { isDev, isTeamLeadOrAbove, seesAllTeams } from "../../../lib/permissions";
 import ReferenceCombo from "../../../lib/ReferenceCombo";
 import { isOpsTeam, anyTeam, hasTeam } from "../../../lib/teamTypes";
 import { filterProfilesByTeam } from "../../../lib/workstationHelpers";
@@ -186,7 +186,7 @@ const LOG_SECTION_DAYS = 30;
 
 export default function MilestoneWorkstation() {
   const { profile } = useAuth();
-  const hasFullAccess = isDev(profile) || anyTeam(profile, isOpsTeam);
+  const hasFullAccess = seesAllTeams(profile) || anyTeam(profile, isOpsTeam);
   // Round 437 — Marketing gets Viral Posts + Log; everyone else who isn't
   // full-access (AR) stays Log-only, unchanged.
   const isMarketing = hasTeam(profile, "Marketing");

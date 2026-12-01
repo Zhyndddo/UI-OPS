@@ -8,6 +8,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { useAuth } from "../../lib/AuthContext";
 import { TEAM_TICKET_TYPES, TICKET_TYPE_LABELS, TICKET_ROUTES, SHARED_TICKET_TYPES, typesForTeam, profileTeams } from "../../lib/teamTypes";
 import { getNotDoneCount } from "../../lib/notDoneCounts";
+import { seesAllTeams } from "../../lib/permissions";
 import styles from "../shared.module.css";
 
 const NOTES = {
@@ -24,7 +25,7 @@ export default function TicketsIndex() {
   const [counts, setCounts] = useState({});
   const [checkedRedirect, setCheckedRedirect] = useState(false);
 
-  const isDev = profile?.role === "dev";
+  const isDev = seesAllTeams(profile);
   const types = profile ? [...new Set([...typesForTeam(TEAM_TICKET_TYPES, profileTeams(profile), isDev), ...SHARED_TICKET_TYPES])] : [];
 
   // First visit since login shows the picker; after that, landing on

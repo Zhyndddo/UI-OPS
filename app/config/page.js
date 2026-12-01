@@ -7,7 +7,7 @@ import { useAuth } from "../../lib/AuthContext";
 import { DEFAULT_DESIGN_NOTIFICATION_TEMPLATES } from "../../lib/designFlow";
 import TeamAccessSection from "../../lib/TeamAccessSection";
 import { canEditTeamAccess } from "../../lib/teamAccess";
-import { ROLES, ROLE_LABELS, isDev as isDevRole, isAdminOrAbove, canManageOrgConfig, canManageTeamMembers, assignableRoles, scopeableTeamMembers } from "../../lib/permissions";
+import { ROLES, ROLE_LABELS, isDev as isDevRole, isAdminOrAbove, canManageOrgConfig, canManageTeamMembers, assignableRoles, scopeableTeamMembers, canSetExtraTeams } from "../../lib/permissions";
 import { filterProfilesByTeam } from "../../lib/workstationHelpers";
 import { CAPABILITIES, roleGrants, effectiveExtras, holds } from "../../lib/capabilities";
 import { rosterQuery } from "../../lib/roster";
@@ -25,7 +25,7 @@ import { LABEL_TYPE_DEFINITIONS_SETTING_KEY, DEFAULT_LABEL_TYPE_DEFINITIONS, par
 import { RELEASE_TAG_CATEGORIES } from "../../lib/releaseTags";
 import { MAGIC_LINK_THEME_LOCK_KEY, LOCKABLE_THEMES, serializeMagicLinkThemeLock } from "../../lib/magicLinkThemeLock";
 import { MARKETING_SUBTEAM_TAGS } from "../../lib/projectTags";
-import { TEAM_SUBTEAMS } from "../../lib/teamTypes";
+import { TEAM_SUBTEAMS, profileTeams, profileSubteams } from "../../lib/teamTypes";
 import styles from "../shared.module.css";
 
 import LoadingSkeleton from "../../lib/LoadingSkeleton";
@@ -403,10 +403,13 @@ function TeamSection({ profile }) {
   // options instead (SUBTEAM_OPTIONS above) — same admin/dev-only edit,
   // team-lead-sees-plain-text split as the Team (segment) field right
   // above it in this table throughout.
-  async function updateSubteam(p, newSubteam) {
-    if (newSubteam === (p.subteam || "")) return;
-    await supabase.from("profiles").update({ subteam: newSubteam || null }).eq("id", p.id);
-    load();
+  // Round 729 — sub-teams are tags (profiles.subteams text[]); profiles.subteam stays as a legacy mirror = the first tag.
+  async function toggleSubteamTag(p, name, on) {
+    const next = on ? [...new Set([...profileSubteams(p), name])] : profileSubteams(p).filter((x) => x !== name);
+    const { data, error } = await supabase.from("profiles").update({ subteams: next, subteam: next[0] || null }).eq("id", p.id).select("id, subteams, subteam");
+    if (error) { window.alert(/subteams/.test(error.message) ? "Chưa lưu được: chưa có cột subteams. Hãy chạy sql/pending/add-round729-superadmin-teams-subteam-tags.sql trong Supabase." : `Chưa lưu được: ${error.message}`); return; }
+    if (!data?.length) { window.alert("Chưa lưu được: không có quyền ghi."); return; }
+    setProfiles((arr) => arr.map((x) => x.id === p.id ? { ...x, ...data[0] } : x));
   }
 
   // Goes through the server (needs the service role key to also update
@@ -471,7 +474,7 @@ function TeamSection({ profile }) {
     email: (p) => (p.email || "").toLowerCase(),
     role: (p) => (ROLE_LABELS[p.role] || p.role || "").toLowerCase(),
     segment: (p) => (p.segment || "").toLowerCase(),
-    subteam: (p) => (p.subteam || "").toLowerCase(),
+    subteam: (p) => profileSubteams(p).join(",").toLowerCase(),
     signedIn: (p) => (p.auth_id ? 1 : 0),
   };
   const sortedProfiles = useMemo(() => {
@@ -601,9 +604,11 @@ function TeamSection({ profile }) {
                       {TEAMS.map((t) => <option key={t} value={t}>{t}</option>)}
                     </select>
                   )}
-                  {profile?.role === "dev" && p.role === "superadmin" && (
-                    <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-muted)" }} title="Extra teams (dev only) — a Super admin counts as an admin of each of them">
-                      <div style={{ marginBottom: 2 }}>+ extra teams:</div>
+                  {/* Round 729 — any number of second teams for anyone (dev or Super admin sets them; a Super admin cannot change a dev account).
+                      Saved as segment2 = first one, segments_extra = the rest, so every existing team check keeps working. */}
+                  {canSetExtraTeams(profile) && p.role !== "dev" && (
+                    <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-muted)" }} title="Second teams (dev or Super admin) — pick as many as needed">
+                      <div style={{ marginBottom: 2 }}>+ second teams:</div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px" }}>
                         {TEAMS.filter((t) => t !== p.segment).map((t) => {
                           const on = (p.segments_extra || []).includes(t) || p.segment2 === t;
@@ -612,30 +617,20 @@ function TeamSection({ profile }) {
                               <input type="checkbox" checked={on} onChange={async (e) => {
                                 const base = [...new Set([...(p.segment2 ? [p.segment2] : []), ...(p.segments_extra || [])])];
                                 const next = e.target.checked ? [...new Set([...base, t])] : base.filter((x) => x !== t);
-                                const { data, error } = await supabase.from("profiles").update({ segment2: next[0] || null, segments_extra: next.slice(1) }).eq("id", p.id).select("id, segment2, segments_extra");
-                                if (error) { window.alert(/segments_extra/.test(error.message) ? "Chưa lưu được: cột segments_extra chưa có. Hãy chạy sql/pending/add-round678b-superadmin-teams-guards.sql trong Supabase." : `Chưa lưu được: ${error.message}`); return; }
-                                if (!data?.length) { window.alert("Chưa lưu được: không có quyền ghi. Cần chạy SQL round 678 và đăng nhập bằng tài khoản dev."); return; }
-                                setProfiles((arr) => arr.map((x) => x.id === p.id ? { ...x, segment2: data[0].segment2, segments_extra: data[0].segments_extra } : x));
+                                // a sub-team tag that belonged to the team being removed goes with it
+                                const heldTeams = new Set([p.segment, ...next]);
+                                const keptTags = profileSubteams(p).filter((tag) => Object.entries(SUBTEAM_OPTIONS).some(([team, names]) => heldTeams.has(team) && names.includes(tag)));
+                                const patch = { segment2: next[0] || null, segments_extra: next.slice(1), subteams: keptTags, subteam: keptTags[0] || null };
+                                const { data, error } = await supabase.from("profiles").update(patch).eq("id", p.id).select("id, segment2, segments_extra, subteams, subteam");
+                                if (error) { window.alert(/segments_extra|subteams/.test(error.message) ? "Chưa lưu được: thiếu cột trong database. Hãy chạy sql/pending/add-round678b-superadmin-teams-guards.sql rồi sql/pending/add-round729-superadmin-teams-subteam-tags.sql trong Supabase." : `Chưa lưu được: ${error.message}`); return; }
+                                if (!data?.length) { window.alert("Chưa lưu được: không có quyền ghi. Cần chạy SQL round 729 và đăng nhập bằng tài khoản dev hoặc Super admin."); return; }
+                                setProfiles((arr) => arr.map((x) => x.id === p.id ? { ...x, ...data[0] } : x));
                               }} /> {t}
                             </label>
                           );
                         })}
                       </div>
                     </div>
-                  )}
-                  {profile?.role === "dev" && p.role !== "dev" && p.role !== "superadmin" && (
-                    <select className={styles.select} title="Second team (dev only)" style={{ padding: "4px 8px", fontSize: 12, marginTop: 4 }} value={p.segment2 || ""}
-                      onChange={async (e) => {
-                        const v = e.target.value || null;
-                        // Round 646 — only show the new value once the database really saved it (before: errors were swallowed, so a failed save looked fine until reload)
-                        const { data, error } = await supabase.from("profiles").update({ segment2: v }).eq("id", p.id).select("id, segment2");
-                        if (error) { window.alert(/segment2/.test(error.message) ? "Chưa lưu được: cột segment2 chưa có. Hãy chạy sql/pending/add-round607-second-team.sql trong Supabase." : `Chưa lưu được: ${error.message}`); return; }
-                        if (!data?.length) { window.alert("Chưa lưu được: không có quyền ghi (0 dòng được cập nhật). Cần chạy SQL round 607 và đăng nhập bằng tài khoản dev."); return; }
-                        setProfiles((arr) => arr.map((x) => x.id === p.id ? { ...x, segment2: data[0].segment2 } : x));
-                      }}>
-                      <option value="">+ 2nd team: none</option>
-                      {TEAMS.filter((t) => t !== p.segment).map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
                   )}
                 </td>
                 {/* Round 264 — every team's Subteam options are hardcoded
@@ -648,19 +643,24 @@ function TeamSection({ profile }) {
                     value for people on their own roster. */}
                 <td>
                   {profile?.role === "teamlead" ? (
-                    <span style={{ fontSize: 12, color: "var(--text-faint)" }}>{p.subteam || "—"}</span>
+                    <span style={{ fontSize: 12, color: "var(--text-faint)" }}>{profileSubteams(p).join(", ") || "—"}</span>
                   ) : (
-                    <select
-                      className={styles.select}
-                      style={{ padding: "4px 8px", fontSize: 12, minWidth: 110 }}
-                      value={p.subteam || ""}
-                      onChange={(e) => updateSubteam(p, e.target.value)}
-                    >
-                      <option value="">—</option>
-                      {(SUBTEAM_OPTIONS[p.segment] || []).map((name) => (
-                        <option key={name} value={name}>{name}</option>
+                    /* Round 729 — sub-teams are TAGS: tick as many as needed, from every team the person belongs to (active + second teams). */
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 130 }}>
+                      {profileTeams(p).filter((team) => (SUBTEAM_OPTIONS[team] || []).length > 0).map((team) => (
+                        <div key={team} style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                          <div style={{ marginBottom: 2 }}>{team}:</div>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px" }}>
+                            {SUBTEAM_OPTIONS[team].map((name) => (
+                              <label key={name} style={{ display: "inline-flex", gap: 3, alignItems: "center", cursor: "pointer" }}>
+                                <input type="checkbox" checked={profileSubteams(p).includes(name)} onChange={(e) => toggleSubteamTag(p, name, e.target.checked)} /> {name}
+                              </label>
+                            ))}
+                          </div>
+                        </div>
                       ))}
-                    </select>
+                      {profileSubteams(p).length === 0 && <span style={{ fontSize: 12, color: "var(--text-faint)" }}>—</span>}
+                    </div>
                   )}
                 </td>
                 <td>{p.auth_id ? <span style={{ color: "var(--success-fg)" }}>Yes</span> : <span style={{ color: "var(--text-faint)" }}>Not yet</span>}</td>

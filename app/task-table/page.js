@@ -6,7 +6,7 @@ import AppShell from "../../lib/AppShell";
 import { supabase } from "../../lib/supabaseClient";
 import { fetchAllRows } from "../../lib/helpers";
 import { useAuth } from "../../lib/AuthContext";
-import { TICKET_TYPE_LABELS, TICKET_ROUTES, WORKSTATION_TYPE_LABELS, WORKSTATION_ROUTES, TEAM_TICKET_TYPES, TEAM_WORKSTATION_TYPES, resolveTeamKey, isOpsTeam, anyTeam } from "../../lib/teamTypes";
+import { TICKET_TYPE_LABELS, TICKET_ROUTES, WORKSTATION_TYPE_LABELS, WORKSTATION_ROUTES, TEAM_TICKET_TYPES, TEAM_WORKSTATION_TYPES, resolveTeamKey, isOpsTeam, anyTeam, hasTeam, hasSubteam, profileSubteams, TEAM_SUBTEAMS } from "../../lib/teamTypes";
 import { TASK_PHASES, phaseForColumn } from "../../lib/taskPhases";
 import { effectiveSubteamTags } from "../../lib/releaseTags";
 import { MARKETING_SUBTEAM_TAGS } from "../../lib/projectTags";
@@ -239,9 +239,11 @@ async function loadTicketCounts(map, requesterMap, arProjectsMap, profiles) {
   // silently dropped.
   const marketingMembersBySubteam = {};
   (profiles || []).forEach((p) => {
-    if (p.segment !== SUBTEAM_TAG_TEAM || !p.subteam) return;
-    if (!marketingMembersBySubteam[p.subteam]) marketingMembersBySubteam[p.subteam] = [];
-    marketingMembersBySubteam[p.subteam].push(p.id);
+    if (!hasTeam(p, SUBTEAM_TAG_TEAM)) return;   // Round 729 — sub-teams are tags: a person counts under every tag they carry
+    profileSubteams(p).forEach((tag) => {
+      if (!marketingMembersBySubteam[tag]) marketingMembersBySubteam[tag] = [];
+      marketingMembersBySubteam[tag].push(p.id);
+    });
   });
   const releaseSubteamsByDid = {};
   if (tabs.some((t) => t.key === "youtube_ads")) {
@@ -402,9 +404,11 @@ async function loadSubteamProjectCounts(map, profiles) {
   const releases = await loadRecentReleases();
   const marketingMembersBySubteam = {};
   (profiles || []).forEach((p) => {
-    if (p.segment !== SUBTEAM_TAG_TEAM || !p.subteam) return;
-    if (!marketingMembersBySubteam[p.subteam]) marketingMembersBySubteam[p.subteam] = [];
-    marketingMembersBySubteam[p.subteam].push(p.id);
+    if (!hasTeam(p, SUBTEAM_TAG_TEAM)) return;   // Round 729 — sub-teams are tags: a person counts under every tag they carry
+    profileSubteams(p).forEach((tag) => {
+      if (!marketingMembersBySubteam[tag]) marketingMembersBySubteam[tag] = [];
+      marketingMembersBySubteam[tag].push(p.id);
+    });
   });
   (releases || []).filter((r) => isRecent(r.release_date)).forEach((r) => {
     const item = { id: r.id, label: releaseLabel(r), href: `/releases/${r.id}` };
@@ -431,9 +435,11 @@ async function loadSubteamProjectCounts(map, profiles) {
 async function loadSubteamBookingCounts(map, profiles) {
   const membersBySubteam = {};
   (profiles || []).forEach((p) => {
-    if (p.segment !== SUBTEAM_TAG_TEAM || !p.subteam) return;
-    if (!membersBySubteam[p.subteam]) membersBySubteam[p.subteam] = [];
-    membersBySubteam[p.subteam].push(p.id);
+    if (!hasTeam(p, SUBTEAM_TAG_TEAM)) return;
+    profileSubteams(p).forEach((tag) => {
+      if (!membersBySubteam[tag]) membersBySubteam[tag] = [];
+      membersBySubteam[tag].push(p.id);
+    });
   });
   for (const [subteam, scope] of Object.entries(BOOKING_TEAM_SCOPES)) {
     const members = membersBySubteam[subteam] || [];
@@ -659,7 +665,7 @@ function TeamSection({ segment, members, memberItems, title, requesterItems, arP
         .map((tag) => ({
           label: tag || "No Subteam",
           members: members
-            .filter((m) => (tag ? m.subteam === tag : !MARKETING_SUBTEAM_TAGS.includes(m.subteam)))
+            .filter((m) => (tag ? hasSubteam(m, tag) : !profileSubteams(m).some((n) => MARKETING_SUBTEAM_TAGS.includes(n))))
             .sort((a, b) => (a.name || "").localeCompare(b.name || "")),
         }))
         .filter((g) => g.members.length > 0)
@@ -788,7 +794,7 @@ function TeamSection({ segment, members, memberItems, title, requesterItems, arP
 function scopeSegmentsForRole(profile, allProfiles) {
   if (!profile?.segment) return [];
   if ((profile.role === "admin" || profile.role === "superadmin") && anyTeam(profile, isOpsTeam)) {
-    return [...new Set((allProfiles || []).filter((p) => p.segment === "OPS" && p.subteam).map((p) => p.subteam))].sort();
+    return [...new Set((allProfiles || []).filter((p) => hasTeam(p, "OPS")).flatMap((p) => profileSubteams(p).filter((n) => TEAM_SUBTEAMS.OPS.includes(n))))].sort();
   }
   return [profile.segment];
 }
@@ -1228,7 +1234,7 @@ export default function TaskTablePage() {
     if (profile.role === "exc") return [{ title: profile.name, members: [profile] }];
     return myTeamSegments.map((segment) => ({
       title: segment,
-      members: profiles.filter((p) => (isOpsAdminSplit ? p.segment === "OPS" && p.subteam === segment : p.segment === segment)),
+      members: profiles.filter((p) => (isOpsAdminSplit ? hasTeam(p, "OPS") && hasSubteam(p, segment) : p.segment === segment)),
     }));
   })();
 
@@ -1284,7 +1290,7 @@ export default function TaskTablePage() {
                 <TeamSection
                   key={segment}
                   segment={isOpsAdminSplit ? "OPS" : segment}
-                  members={profiles.filter((p) => (isOpsAdminSplit ? p.segment === "OPS" && p.subteam === segment : p.segment === segment) && p.name.toLowerCase().includes(memberQuery.trim().toLowerCase()))}
+                  members={profiles.filter((p) => (isOpsAdminSplit ? hasTeam(p, "OPS") && hasSubteam(p, segment) : p.segment === segment) && p.name.toLowerCase().includes(memberQuery.trim().toLowerCase()))}
                   memberItems={memberItems}
                   requesterItems={requesterItems}
                   arProjectsCounts={arProjectsCounts}

@@ -8,6 +8,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { useAuth } from "../../lib/AuthContext";
 import { TEAM_WORKSTATION_TYPES, WORKSTATION_TYPE_LABELS, WORKSTATION_ROUTES, typesForTeam, profileTeams } from "../../lib/teamTypes";
 import { getNotDoneCount } from "../../lib/notDoneCounts";
+import { seesAllTeams } from "../../lib/permissions";
 import styles from "../shared.module.css";
 
 const NOTES = {
@@ -30,7 +31,7 @@ export default function WorkstationIndex() {
   const [checkedRedirect, setCheckedRedirect] = useState(false);
   const [counts, setCounts] = useState({});
 
-  const isDev = profile?.role === "dev";
+  const isDev = seesAllTeams(profile);
   const types = profile ? typesForTeam(TEAM_WORKSTATION_TYPES, profileTeams(profile), isDev) : [];
 
   // Same rule as Tickets: first visit shows the picker, after that it

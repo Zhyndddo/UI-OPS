@@ -4,6 +4,7 @@ import AppShell from "../../lib/AppShell";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
 import { useAuth } from "../../lib/AuthContext";
+import { profileSubteams } from "../../lib/teamTypes";
 import { subteamOfChannel, FAMILY_TAB_FOR_SUBTEAM } from "../../lib/channelSubteams";
 import { MARKETING_SUBTEAM_TAGS } from "../../lib/projectTags";
 import UrlField from "../../lib/UrlField";
@@ -96,7 +97,9 @@ export default function BookingChannelsPage() {
   // one of the 5 known tags sees (by default) only their subteam's channels
   // plus unassigned ones (no brand/group); toggle off to see everything.
   // Membership is automatic from Team config — nothing to register.
-  const mySubteam = profile?.subteam && MARKETING_SUBTEAM_TAGS.includes(profile.subteam) ? profile.subteam : null;
+  // Round 729 — sub-teams are tags now: a person can carry several, the filter keeps every one of them
+  const mySubteams = profileSubteams(profile).filter((n) => MARKETING_SUBTEAM_TAGS.includes(n));
+  const mySubteam = mySubteams.length > 0 ? mySubteams.join(" + ") : null;
   const [mySubteamOnly, setMySubteamOnly] = useState(true);
   const openedOnMySubteamTab = useRef(false);
   const [editingId, setEditingId] = useState(null);
@@ -137,7 +140,7 @@ export default function BookingChannelsPage() {
   useEffect(() => {
     if (openedOnMySubteamTab.current || !mySubteam) return;
     openedOnMySubteamTab.current = true;
-    const tab = FAMILY_TAB_FOR_SUBTEAM[mySubteam];
+    const tab = FAMILY_TAB_FOR_SUBTEAM[mySubteams[0]];
     if (tab) setFamilyTab(tab);
   }, [mySubteam]);
 
@@ -212,7 +215,7 @@ export default function BookingChannelsPage() {
   // sheet) made this list too long to scan by eye — filters by name,
   // brand, or note, same as the Add Link popup's own search.
   const subteamScopedChannels = mySubteam && mySubteamOnly
-    ? channels.filter((c) => { const t = subteamOfChannel(c); return t === null || t === mySubteam; })
+    ? channels.filter((c) => { const t = subteamOfChannel(c); return t === null || mySubteams.includes(t); })
     : channels;
   const searchedChannels = search.trim()
     ? subteamScopedChannels.filter((c) => `${c.name} ${c.brand || ""} ${c.channel_group || ""} ${c.note || ""}`.toLowerCase().includes(search.trim().toLowerCase()))
