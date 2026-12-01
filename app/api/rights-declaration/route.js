@@ -25,6 +25,9 @@ export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
 const clean = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
 const MAX_PDF = 4 * 1024 * 1024;
+const slugAscii = (s, n = 60) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n).replace(/-+$/, "");
+// Round 731 — email attachment name of the release-info PDF: Thong-tin-phat-hanh-<DID>-<title>-<artist>.pdf (parts that are empty are skipped)
+const infoAttachName = (did, title, artist) => ["Thong-tin-phat-hanh", slugAscii(did, 30), slugAscii(title), slugAscii(artist)].filter(Boolean).join("-") + ".pdf";
 
 async function loadRelease(id) {
   const { data } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, publishing_composer, release_date, single_album_ep, drive_link").eq("id", id).maybeSingle();
@@ -371,7 +374,7 @@ export async function POST(request) {
         from: mail.from, replyTo: mail.replyTo, to: d.contact_email,
         subject: `VIEENT — Bản khai báo bản quyền: ${d.song_title}`.slice(0, 150),
         html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>VIEENT đã nhận khai báo bản quyền cho ca khúc <b>${esc(d.song_title)}</b>. Bản PDF đính kèm email này.</p>${replaced ? `<p>Khai báo này <b>thay thế</b> khai báo trước đó của bài hát. Lý do: ${esc(reason)}</p>` : ""}${needsHolder ? `<p>Chủ sở hữu quyền (${esc(d.holder_name)}) sẽ nhận email yêu cầu ký xác nhận.</p>` : ""}<p>Bộ phận AR sẽ kiểm tra và xác nhận. Lưu ý: thiếu xác nhận nào, bài hát sẽ chưa được phát hành.</p></div>`,
-        attachments: [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }, ...(ib64 ? [{ filename: "Thong-tin-phat-hanh.pdf", content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
+        attachments: [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }, ...(ib64 ? [{ filename: infoAttachName(rel?.did, d.song_title, d.performer), content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
       });
       emailed = true;
     } catch (e) { /* page falls back to downloading */ }
@@ -379,17 +382,27 @@ export async function POST(request) {
   return emailed;
   };
   // Round 647 — internal tracking copy: every declaration is also emailed (with the PDF) to VIEENT's tracking inbox(es).
-  // Default suong.tuyet@vieent.com; override / add more with env RIGHTS_NOTIFY_EMAILS (comma separated). Never blocks the artist's submit.
-  const sendNotify = async () => {
-    const to = (process.env.RIGHTS_NOTIFY_EMAILS || "suong.tuyet@vieent.com").split(",").map((x) => x.trim()).filter(Boolean);
+  // Default Leader@vieent.com (Round 731; was suong.tuyet@vieent.com); override / add more with env RIGHTS_NOTIFY_EMAILS (comma separated). Never blocks the artist's submit.
+  // Round 731: this INTERNAL copy (only) also carries "Link Drive data:" = the product's main Drive folder (waits up to 12 s for the folder to be created by the upload step).
+  const sendNotify = async (uploadP) => {
+    const to = (process.env.RIGHTS_NOTIFY_EMAILS || "Leader@vieent.com").split(",").map((x) => x.trim()).filter(Boolean);
     const m = to.length ? rightsMailer() : null;
     if (!m) return null;
+    let folderUrl = String(rel?.drive_link || "").trim();
+    if (!folderUrl && rel?.id) {
+      try {
+        await Promise.race([Promise.resolve(uploadP).catch(() => null), new Promise((r) => setTimeout(r, 12000))]);
+        const { data: fr } = await supabaseAdmin.from("releases").select("drive_link").eq("id", rel.id).maybeSingle();
+        folderUrl = String(fr?.drive_link || "").trim();
+      } catch (e) { /* the line just says there is no folder yet */ }
+    }
+    const driveLine = /^https?:\/\//i.test(folderUrl) ? `<a href="${esc(folderUrl)}">${esc(folderUrl)}</a>` : "— (chưa có thư mục Drive cho sản phẩm này)";
     try {
       await m.transport.sendMail({
         from: m.from, replyTo: d.contact_email || m.replyTo, to,
         subject: `${body.infoDemo ? "[DEMO] " : ""}[Khai báo bản quyền] ${replaced ? "THAY THẾ — " : ""}${d.song_title} — ${d.performer || ""}`.slice(0, 170),
-        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có khai báo bản quyền ${replaced ? "<b>thay thế khai báo cũ</b> " : "mới "}cho ca khúc <b>${esc(d.song_title)}</b>${d.performer ? ` — ${esc(d.performer)}` : ""}.</p>${rightsText({ ...row, id, created_at: new Date().toISOString() })}<p>Người gửi: <b>${esc(d.signer_name)}</b>${d.signer_role ? ` (${esc(d.signer_role)})` : ""} · Email: ${esc(d.contact_email || "—")}${replaced ? `<br>Lý do thay đổi: ${esc(reason)}` : ""}</p><p><a href="${esc(siteOrigin(request))}/tickets/khai-bao-ban-quyen">Mở ticket Khai báo bản quyền</a></p></div>`,
-        attachments: [...(b64 ? [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }] : []), ...(ib64 ? [{ filename: "Thong-tin-phat-hanh.pdf", content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có khai báo bản quyền ${replaced ? "<b>thay thế khai báo cũ</b> " : "mới "}cho ca khúc <b>${esc(d.song_title)}</b>${d.performer ? ` — ${esc(d.performer)}` : ""}.</p>${rightsText({ ...row, id, created_at: new Date().toISOString() })}<p>Người gửi: <b>${esc(d.signer_name)}</b>${d.signer_role ? ` (${esc(d.signer_role)})` : ""} · Email: ${esc(d.contact_email || "—")}${replaced ? `<br>Lý do thay đổi: ${esc(reason)}` : ""}</p><p><b>Link Drive data:</b> ${driveLine}</p><p><a href="${esc(siteOrigin(request))}/tickets/khai-bao-ban-quyen">Mở ticket Khai báo bản quyền</a></p></div>`,
+        attachments: [...(b64 ? [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }] : []), ...(ib64 ? [{ filename: infoAttachName(rel?.did, d.song_title, d.performer), content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
       });
       return true;
     } catch (e) { console.error("[rights-declaration] notify mail failed:", e.message); return false; }
@@ -410,7 +423,8 @@ export async function POST(request) {
       return true;
     } catch (e) { console.error("[rights-declaration] old-email notice failed:", e.message); return false; }
   };
-  const [pdfUrl, emailed, holderMailed] = await Promise.all([uploadDrive(), sendMail(), sendHolder(), sendOld(), sendNotify()]);
+  const uploadP = uploadDrive();
+  const [pdfUrl, emailed, holderMailed] = await Promise.all([uploadP, sendMail(), sendHolder(), sendOld(), sendNotify(uploadP)]);
   const upd = { ...(pdfUrl ? { pdf_url: pdfUrl } : {}), ...(tkt?.id ? { ticket_id: tkt.id } : {}), ...(infoPdfUrl && infoDraft ? { info: { ...infoDraft, _pdf_url: infoPdfUrl } } : {}) };
   if (Object.keys(upd).length) await supabaseAdmin.from("rights_declarations").update(upd).eq("id", id);
   try {   // Round 727: Excel log row + Friday message in the AR group topic (best effort)
