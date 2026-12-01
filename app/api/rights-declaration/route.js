@@ -396,7 +396,12 @@ export async function POST(request) {
         folderUrl = String(fr?.drive_link || "").trim();
       } catch (e) { /* the line just says there is no folder yet */ }
     }
-    const driveLine = /^https?:\/\//i.test(folderUrl) ? `<a href="${esc(folderUrl)}">${esc(folderUrl)}</a>` : "— (chưa có thư mục Drive cho sản phẩm này)";
+    // Round 734: song not linked to a product (blank form) -> no product folder yet; show the TEMPORARY inbox folder holding the uploaded files, with a warning that it disappears once AR confirms the ticket.
+    let tempUrl = "";
+    if (!folderUrl && !rel && inboxKey) { try { const ii = await callDrive({ action: "inboxInfo", inboxKey }, 10000); if (ii?.ok && /^https?:\/\//i.test(ii.url || "")) tempUrl = ii.url; } catch (e) { /* the line just says there is no folder */ } }
+    const driveLine = /^https?:\/\//i.test(folderUrl) ? `<a href="${esc(folderUrl)}">${esc(folderUrl)}</a>`
+      : tempUrl ? `<a href="${esc(tempUrl)}">${esc(tempUrl)}</a><br><i>(Thư mục TẠM chứa file đã tải lên. Thư mục Drive của sản phẩm CHƯA được tạo: cần xác nhận ticket để tạo thư mục. Khi xác nhận, file được chuyển sang thư mục sản phẩm và link tạm này sẽ không còn dùng được; hãy dùng Link Drive trong ticket.)</i>`
+      : rel ? "— (chưa có thư mục Drive cho sản phẩm này)" : "— (bài chưa gắn sản phẩm nên chưa có thư mục Drive; cần xác nhận ticket để tạo thư mục. Chưa có file nào được tải lên.)";
     try {
       await m.transport.sendMail({
         from: m.from, replyTo: d.contact_email || m.replyTo, to,
