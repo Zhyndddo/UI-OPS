@@ -990,7 +990,7 @@ export default function PickPackagePage() {
           }}
         >
           <div style={{ display: "flex", gap: 20, alignItems: "flex-start", flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 420px", display: "flex", alignItems: "center", gap: ogImage ? 20 : 0 }}>
+            <div style={{ flex: "1 1 420px", minWidth: 0, display: "flex", alignItems: "center", gap: ogImage ? (isMobile ? 14 : 20) : 0 }}>
               {/* Round 231 — cover image (when crawled) sits left of the
                   name, same idiom as the Performance magic link; header text
                   scales up alongside it so it reads as one deliberate block
@@ -1000,16 +1000,23 @@ export default function PickPackagePage() {
                 <img
                   src={ogImage}
                   alt=""
-                  style={{ width: 96, height: 96, borderRadius: 14, objectFit: "cover", flexShrink: 0, border: "1px solid var(--border)" }}
+                  style={{ width: isMobile ? 72 : 96, height: isMobile ? 72 : 96, borderRadius: 14, objectFit: "cover", flexShrink: 0, border: "1px solid var(--border)" }}
                   onError={() => setOgImage(null)}
                 />
               )}
-              <div>
-                <div className={styles.eyebrow} style={{ fontSize: ogImage ? 18 : 17 }}>// {linkName.toLowerCase()}</div>
-                <h1 className={styles.title} style={{ marginBottom: 4, fontSize: ogImage ? 42 : 39, whiteSpace: "nowrap" }}>
+              {/* Mobile: the title wraps (and may break a very long word) so it stays inside the screen instead of being
+                  clipped; desktop keeps the one-line big title. minWidth:0 lets this column shrink inside the flex row. */}
+              <div style={{ minWidth: 0, flex: "1 1 0" }}>
+                <div className={styles.eyebrow} style={{ fontSize: isMobile ? 13 : (ogImage ? 18 : 17) }}>// {linkName.toLowerCase()}</div>
+                <h1
+                  className={styles.title}
+                  style={isMobile
+                    ? { marginBottom: 4, fontSize: 28, lineHeight: 1.15, whiteSpace: "normal", overflowWrap: "anywhere" }
+                    : { marginBottom: 4, fontSize: ogImage ? 42 : 39, whiteSpace: "nowrap" }}
+                >
                   {release?.title}
                 </h1>
-                <div style={{ color: "var(--text-faint)", fontSize: ogImage ? 19 : 18 }}>
+                <div style={{ color: "var(--text-faint)", fontSize: isMobile ? 14 : (ogImage ? 19 : 18), overflowWrap: "anywhere" }}>
                   {/* Round 69 — item 2: feature artist added, "Main ft. Feature" */}
                   {release?.main_artist}{release?.feature_artist ? ` ft. ${release.feature_artist}` : ""} · {release?.release_date} {release?.release_time}
                 </div>
