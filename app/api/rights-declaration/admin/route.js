@@ -91,10 +91,11 @@ export async function POST(request) {
     const RV = { master: "Bản ghi", performing: "Biểu diễn", publishing: "Tác giả" };
     const txt = (o, u) => Object.keys(RV).filter((k) => o && o[k]).map((k) => RV[k] + (u && u[k] ? ` (đến ${u[k]})` : "")).join(", ");
     const { data: rs } = await supabaseAdmin.from("rights_declarations").select("id, owned, licensed, licensed_until, proof").order("created_at", { ascending: false }).limit(500);
+    // ONE Drive call for all rows (the first version called Drive once per declaration and timed out)
+    const rows = (rs || []).map((r) => ({ id: r.id, owned: txt(r.owned, null), licensed: txt(r.licensed, r.licensed_until), proof: r.proof || "" }));
     let fixed = 0;
-    for (const r of rs || []) {
-      try { const j = await callDrive({ action: "declLogFix", id: r.id, owned: txt(r.owned, null), licensed: txt(r.licensed, r.licensed_until), proof: r.proof || "" }, 15000); fixed += j?.fixed || 0; } catch (e) { /* next */ }
-    }
+    try { const j = await callDrive({ action: "declLogFix", rows }, 25000); if (!j?.ok) return NextResponse.json({ error: j?.error || "Apps Script did not accept declLogFix — paste the latest drive-webhook-v15.gs and deploy a new version." }, { status: 502, headers: noStore }); fixed = j.fixed || 0; }
+    catch (e) { return NextResponse.json({ error: "Drive: " + e.message }, { status: 502, headers: noStore }); }
     return NextResponse.json({ ok: true, fixed }, { headers: noStore });
   }
   if (body.action === "backfill_keys") {   // Round 645 — give declarations made before this round their match keys

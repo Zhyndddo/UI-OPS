@@ -527,15 +527,17 @@ function declLogFix_(d) {
   try {
     const sh = declLogSheet_(), n = sh.getLastRow();
     if (n < 2) return { ok: true, fixed: 0 };
+    const list = d.rows || [d];
+    const byId = {}; list.forEach(function (r) { byId[String(r.id)] = r; });
     const ids = sh.getRange(2, 17, n - 1, 1).getValues();
+    const kl = sh.getRange(2, 11, n - 1, 2).getValues(), pf = sh.getRange(2, 19, n - 1, 1).getValues();
     let fixed = 0;
     for (let i = 0; i < ids.length; i++) {
-      if (String(ids[i][0]) === String(d.id)) {
-        sh.getRange(i + 2, 11, 1, 2).setValues([[safeCell_(d.owned), safeCell_(d.licensed)]]);
-        sh.getRange(i + 2, 19).setValue(String(d.proof || '').slice(0, 1500));
-        fixed++;
-      }
+      const r = byId[String(ids[i][0])];
+      if (r) { kl[i] = [safeCell_(r.owned), safeCell_(r.licensed)]; pf[i] = [String(r.proof || '').slice(0, 1500)]; fixed++; }
     }
+    sh.getRange(2, 11, n - 1, 2).setValues(kl);
+    sh.getRange(2, 19, n - 1, 1).setValues(pf);
     return { ok: true, fixed: fixed };
   } finally { lock.releaseLock(); }
 }
