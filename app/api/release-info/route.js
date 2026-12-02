@@ -1,6 +1,6 @@
 // Round 695 — release-info form API (PUBLIC, per-release signed link, same token as /khai-bao).
 //   GET  ?token=...          -> { release:{ title, performer, composer, release_date }, saved: {answers,status}|null }
-//   POST { token, answers, demo? } -> cleans + saves one row per release (release_info_forms). source = "demo" (/khai-bao-demo) or "public" (demo:false from /khai-bao/<token>/thong-tin).
+//   POST { token, answers, demo? } -> cleans + saves one row per release (release_info_forms). source = "demo" (/newproject, was /khai-bao-demo) or "public" (demo:false from /khai-bao/<token>/thong-tin).
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 import { readRightsToken } from "../../../lib/rightsToken";
