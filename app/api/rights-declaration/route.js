@@ -23,6 +23,9 @@ import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
+// Round 741 — {master:true,...} -> "Bản ghi, Biểu diễn, Tác giả" for the log sheet (was "[object Object]")
+const RIGHT_VI = { master: "Bản ghi", performing: "Biểu diễn", publishing: "Tác giả" };
+const logRightsText = (o, until) => Object.keys(RIGHT_VI).filter((k) => o && o[k]).map((k) => RIGHT_VI[k] + (until && until[k] ? ` (đến ${until[k]})` : "")).join(", ");
 const clean = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
 const MAX_PDF = 4 * 1024 * 1024;
 const slugAscii = (s, n = 60) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n).replace(/-+$/, "");
@@ -435,7 +438,7 @@ export async function POST(request) {
   try {   // Round 727: Excel log row + Friday message in the AR group topic (best effort)
     await logAndNotifyDeclaration({
       id, title: d.song_title, performer: d.performer, composer: d.composer, type: info?.release_type || rel?.single_album_ep || "", releaseDate: info?.release_date || rel?.release_date || "",
-      label: info?.label || "", sender: d.signer_name, role: d.signer_role || "", email: d.contact_email || "", owned: d.owned, licensed: d.licensed, replaced: replaced ? "có" : "",
+      label: info?.label || "", sender: d.signer_name, role: d.signer_role || "", email: d.contact_email || "", owned: logRightsText(d.owned), licensed: logRightsText(d.licensed, d.licensed_until), proof: d.proof || "", replaced: replaced ? "có" : "",
       pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "", did: rel?.did || "",
     });
   } catch (e) { console.error("[rights-declaration] notice failed:", e.message); }

@@ -87,6 +87,16 @@ export async function POST(request) {
   if (!me) return NextResponse.json({ error: "Not authorized." }, { status: 403, headers: noStore });
   let body = {};
   try { body = await request.json(); } catch (e) { return NextResponse.json({ error: "Bad request." }, { status: 400, headers: noStore }); }
+  if (body.action === "fix_log_rows") {   // Round 741 — repair the "[object Object]" cells of the Drive log sheet (needs Apps Script v15)
+    const RV = { master: "Bản ghi", performing: "Biểu diễn", publishing: "Tác giả" };
+    const txt = (o, u) => Object.keys(RV).filter((k) => o && o[k]).map((k) => RV[k] + (u && u[k] ? ` (đến ${u[k]})` : "")).join(", ");
+    const { data: rs } = await supabaseAdmin.from("rights_declarations").select("id, owned, licensed, licensed_until, proof").order("created_at", { ascending: false }).limit(500);
+    let fixed = 0;
+    for (const r of rs || []) {
+      try { const j = await callDrive({ action: "declLogFix", id: r.id, owned: txt(r.owned, null), licensed: txt(r.licensed, r.licensed_until), proof: r.proof || "" }, 15000); fixed += j?.fixed || 0; } catch (e) { /* next */ }
+    }
+    return NextResponse.json({ ok: true, fixed }, { headers: noStore });
+  }
   if (body.action === "backfill_keys") {   // Round 645 — give declarations made before this round their match keys
     const { data: rs } = await supabaseAdmin.from("rights_declarations").select("id, song_title, performer").is("title_key", null).limit(1000);
     let n = 0;

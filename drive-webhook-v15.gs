@@ -31,6 +31,7 @@ function doPost(e) {
     if (d.action === 'releaseSaveFile') return out(releaseSaveFile_(d));
     if (d.action === 'releaseCopyFile') return out(releaseCopyFile_(d));
     if (d.action === 'declLogRow') return out(declLogRow_(d));
+    if (d.action === 'declLogFix') return out(declLogFix_(d));
     if (d.action === 'releaseThumb') return out(releaseThumb_(d));
     if (d.action === 'inboxUploadInit') return out(inboxUploadInit_(d));
     if (d.action === 'inboxUploadFinalize') return out(inboxUploadFinalize_(d));
@@ -480,7 +481,7 @@ function showEventSheetUrl() { Logger.log(evSheet_().getParent().getUrl()); }
 
 // ---- Round 727: rights-declaration log (one Google Sheet in the Drive root folder, one row per form submission) ----
 const DECL_LOG_NAME = 'Khai bao ban quyen - Log';
-const DECL_HEAD = ['Thoi gian (VN)', 'San pham', 'Nghe si', 'Sang tac', 'Loai hinh', 'Ngay phat hanh', 'Label', 'Nguoi gui', 'Chuc vu', 'Email', 'So huu', 'Cap phep', 'Thay the khai bao cu', 'PDF ban quyen', 'PDF thong tin', 'Thu muc san pham', 'Ma khai bao', 'DID'];
+const DECL_HEAD = ['Thoi gian (VN)', 'San pham', 'Nghe si', 'Sang tac', 'Loai hinh', 'Ngay phat hanh', 'Label', 'Nguoi gui', 'Chuc vu', 'Email', 'So huu', 'Cap phep', 'Thay the khai bao cu', 'PDF ban quyen', 'PDF thong tin', 'Thu muc san pham', 'Ma khai bao', 'DID', 'Minh chung'];
 function declLogSheet_() {
   const props = PropertiesService.getScriptProperties();
   const id = props.getProperty('DECL_LOG_ID');
@@ -491,7 +492,7 @@ function declLogSheet_() {
         const f = DriveApp.getFileById(id), ps = f.getParents();
         let inRoot = false; while (ps.hasNext()) { if (ps.next().getId() === RELEASE_ROOT_ID) inRoot = true; }
         if (!inRoot) f.moveTo(DriveApp.getFolderById(RELEASE_ROOT_ID));
-        if (String(sh0.getRange(1, DECL_HEAD.length).getValue()) !== 'DID') sh0.getRange(1, DECL_HEAD.length).setValue('DID').setFontWeight('bold');
+        if (String(sh0.getRange(1, 19).getValue()) !== 'Minh chung') sh0.getRange(1, 1, 1, DECL_HEAD.length).setValues([DECL_HEAD]).setFontWeight('bold');
       } catch (e2) { /* keep logging even if the move is refused */ }
       return sh0;
     } catch (err) { /* deleted: make a new one */ }
@@ -511,10 +512,30 @@ function declLogRow_(d) {
   try {
     const sh = declLogSheet_();
     const r = d.row || {};
-    sh.appendRow([nowVn_(), safeCell_(r.title), safeCell_(r.performer), safeCell_(r.composer), safeCell_(r.type), safeCell_(r.releaseDate), safeCell_(r.label), safeCell_(r.sender), safeCell_(r.role), safeCell_(r.email), safeCell_(r.owned), safeCell_(r.licensed), safeCell_(r.replaced), String(r.pdfUrl || ''), String(r.infoPdfUrl || ''), String(r.folderUrl || ''), safeCell_(r.id), safeCell_(r.did)]);
+    sh.appendRow([nowVn_(), safeCell_(r.title), safeCell_(r.performer), safeCell_(r.composer), safeCell_(r.type), safeCell_(r.releaseDate), safeCell_(r.label), safeCell_(r.sender), safeCell_(r.role), safeCell_(r.email), safeCell_(r.owned), safeCell_(r.licensed), safeCell_(r.replaced), String(r.pdfUrl || ''), String(r.infoPdfUrl || ''), String(r.folderUrl || ''), safeCell_(r.id), safeCell_(r.did), String(r.proof || '').slice(0, 1500)]);
     return { ok: true, sheetUrl: sh.getParent().getUrl() };
   } finally { lock.releaseLock(); }
 }
 
 // Run once by hand (function dropdown > moveDeclLog > Run) to move the log sheet into NEW RELEASE right away and print its link.
 function moveDeclLog() { Logger.log(declLogSheet_().getParent().getUrl()); }
+
+// v15: rewrite So huu / Cap phep / Minh chung of the row whose 'Ma khai bao' (col Q) equals d.id (used to repair old "[object Object]" rows).
+function declLogFix_(d) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = declLogSheet_(), n = sh.getLastRow();
+    if (n < 2) return { ok: true, fixed: 0 };
+    const ids = sh.getRange(2, 17, n - 1, 1).getValues();
+    let fixed = 0;
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === String(d.id)) {
+        sh.getRange(i + 2, 11, 1, 2).setValues([[safeCell_(d.owned), safeCell_(d.licensed)]]);
+        sh.getRange(i + 2, 19).setValue(String(d.proof || '').slice(0, 1500));
+        fixed++;
+      }
+    }
+    return { ok: true, fixed: fixed };
+  } finally { lock.releaseLock(); }
+}
