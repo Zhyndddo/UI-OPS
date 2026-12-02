@@ -382,10 +382,10 @@ export async function POST(request) {
   return emailed;
   };
   // Round 647 — internal tracking copy: every declaration is also emailed (with the PDF) to VIEENT's tracking inbox(es).
-  // Default leader@vieent.vn (Round 735; Round 731 was Leader@vieent.com, before that suong.tuyet@vieent.com) (Round 731; was suong.tuyet@vieent.com); override / add more with env RIGHTS_NOTIFY_EMAILS (comma separated). Never blocks the artist's submit.
+  // Default leader@vieent.vn + ar@vieent.com (Round 738;  Round 731 was Leader@vieent.com, before that suong.tuyet@vieent.com) (Round 731; was suong.tuyet@vieent.com); override / add more with env RIGHTS_NOTIFY_EMAILS (comma separated). Never blocks the artist's submit.
   // Round 731: this INTERNAL copy (only) also carries "Link Drive data:" = the product's main Drive folder (waits up to 12 s for the folder to be created by the upload step).
   const sendNotify = async (uploadP) => {
-    const to = (process.env.RIGHTS_NOTIFY_EMAILS || "leader@vieent.vn").split(",").map((x) => x.trim()).filter(Boolean);
+    const to = (process.env.RIGHTS_NOTIFY_EMAILS || "leader@vieent.vn,ar@vieent.com").split(",").map((x) => x.trim()).filter(Boolean);
     const m = to.length ? rightsMailer() : null;
     if (!m) return null;
     let folderUrl = String(rel?.drive_link || "").trim();
