@@ -18,6 +18,7 @@ const bad = (error, status = 400) => NextResponse.json({ error }, { status, head
 const SUB = { "files.audio": "AUDIO", "files.artwork": "ARTWORK", "files.design": "ARTWORK", "files.dsp_photo": "ARTWORK", "files.mv": "MV" };
 function subFor(field) {
   if (SUB[field]) return SUB[field];
+  if (field === "proof.image") return "LICENSE-PROOF";   // Round 735: picture of the licence / authorisation (rights section)
   if (/^promo\.[a-z_]+$/.test(field)) return "PROMO";
   if (/^design\.[a-z_]+$/.test(field)) return "DESIGN-SPECS";
   return null;
