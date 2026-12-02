@@ -3,5 +3,5 @@
 const TITLE = "Thông Tin Phát Hành & Xác Nhận Bản Quyền";
 const DESC = "Release Information & Copyright Confirmation";
 export const metadata = { title: TITLE, description: DESC, openGraph: { title: TITLE, description: DESC, siteName: "VIEENT" }, robots: { index: false, follow: false } };
-import NoelPublic from "../../lib/NoelPublic";
-export default function KhaiBaoDemoLayout({ children }) { return (<><NoelPublic />{children}</>); }
+// Round 742 — public pages no longer show the Noel garland / snow (lib/NoelPublic.js is kept, just not used).
+export default function KhaiBaoDemoLayout({ children }) { return children; }
