@@ -409,7 +409,7 @@ function buildListQuery({ page, pageSize, sort, filters, searchMode, searchQuery
     const op = searchMode === "regex" ? "imatch" : "ilike";
     const rawVal = searchMode === "regex" ? searchQuery : `%${searchQuery}%`;
     const val = escapeOrFilterValue(rawVal);
-    q = q.or(`title.${op}.${val},main_artist.${op}.${val},label.${op}.${val}`);
+    q = q.or(`title.${op}.${val},main_artist.${op}.${val},label.${op}.${val},did.${op}.${val}`);   // Round 740 — DID is searchable too
   }
 
   const sortKey = sort?.key || "release_date";
@@ -458,7 +458,7 @@ export default function ReleasesDashboard() {
   const [picOptions, setPicOptions] = useState([]);
   const [tagFilter, setTagFilter] = useState(""); // a tag code/value, e.g. "PUB_VCPMC" or a freeform tag string
   const [tagOptions, setTagOptions] = useState([]); // [{value, label}] — autocomplete source, see loadTagOptions()
-  const [search, setSearch] = useState(""); // regex tested server-side against main_artist, title, label
+  const [search, setSearch] = useState(""); // regex tested server-side against main_artist, title, label, did
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [dateRangeStart, setDateRangeStart] = useState("");
   const [dateRangeEnd, setDateRangeEnd] = useState("");
@@ -1238,7 +1238,7 @@ export default function ReleasesDashboard() {
           <input
             className={styles.input}
             style={{ width: 260 }}
-            placeholder="Tìm nghệ sĩ, bài hát, label… (hỗ trợ regex)"
+            placeholder="Tìm nghệ sĩ, bài hát, label, DID… (hỗ trợ regex)"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

@@ -1301,7 +1301,7 @@ export default function ReleaseDetailPage() {
   // Written once here as a starting value, but link_lbm_source stays a
   // normal editable field afterward (LinkLbmSourceBadge, wherever Link
   // LBM itself is edited) in case the real answer turns out different.
-  async function sendUpload(source) {
+  async function sendUpload(source, notifyGroup) {
     if (form.requested) return;
 
     const { data: uploadTab } = await supabase.from("ticket_tabs").select("id").eq("key", "newrelease_upload").single();
@@ -1333,6 +1333,17 @@ export default function ReleaseDetailPage() {
     setRelease((r) => ({ ...r, ...patch }));
 
     await sendPackageTicket();
+
+    // Round 738 — optional: also post the upload request to the Telegram Upload group (tags Hiếu, Tâm)
+    if (notifyGroup) {
+      try {
+        const { data: sd } = await supabase.auth.getSession();
+        const res = await fetch("/api/release-upload-notice", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sd?.session?.access_token || ""}` }, body: JSON.stringify({ releaseId: String(id) }) });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !j.ok) alert("Upload sent, but the Upload-group message failed: " + (j.error || res.status));
+        else if (j.untagged?.length) alert("Posted to the Upload group. Not tagged (no /link yet): " + j.untagged.join(", "));
+      } catch (e) { alert("Upload sent, but the Upload-group message failed: " + e.message); }
+    }
   }
 
   // The only way Smartlink unlocks again once the priority shortcut set
@@ -2681,6 +2692,7 @@ function fmtVnd(n) {
 // one-shot decision — link_lbm_source stays editable afterward wherever
 // Link LBM itself is edited, in case the real answer changes.
 function SendUploadSourcePopup({ styles, onPick, onClose }) {
+  const [notify, setNotify] = useState(false);
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 500, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }} onClick={onClose}>
       <div style={{ background: "var(--bg)", border: "1px solid var(--border-strong)", borderRadius: 10, padding: 20, maxWidth: 380, width: "100%" }} onClick={(e) => e.stopPropagation()}>
@@ -2688,9 +2700,13 @@ function SendUploadSourcePopup({ styles, onPick, onClose }) {
         <p style={{ fontSize: 12, color: "var(--text-faint)", marginTop: 0, marginBottom: 16 }}>
           Just tags the Link LBM field so whoever checks it later in the Upload/Re-Check workstations knows what to expect — doesn't change anything about sending the upload either way.
         </p>
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, marginBottom: 14, cursor: "pointer" }}>
+          <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} style={{ marginTop: 2 }} />
+          <span>Also post to the Upload group (Telegram) — tags Hiếu &amp; Tâm</span>
+        </label>
         <div style={{ display: "flex", gap: 10 }}>
-          <button className={styles.btnPrimary} onClick={() => onPick("label")}>Label upload</button>
-          <button className={styles.btnPrimary} onClick={() => onPick("ops")}>OPS upload</button>
+          <button className={styles.btnPrimary} onClick={() => onPick("label", notify)}>Label upload</button>
+          <button className={styles.btnPrimary} onClick={() => onPick("ops", notify)}>OPS upload</button>
         </div>
         <button className={styles.btnSmall} style={{ marginTop: 14 }} onClick={onClose}>Cancel</button>
       </div>
@@ -3315,7 +3331,7 @@ function OverviewTab({ form, release, update, metaDone, requiredMetaDone, requir
           <SendUploadSourcePopup
             styles={styles}
             onClose={() => setShowUploadSourcePopup(false)}
-            onPick={(source) => { setShowUploadSourcePopup(false); onUpload(source); }}
+            onPick={(source, notify) => { setShowUploadSourcePopup(false); onUpload(source, notify); }}
           />
         )}
         {!form.requested && !!pitchingTicket?.data?.priority && requiredMetaDone < REQUIRED_META_KEYS.length && (

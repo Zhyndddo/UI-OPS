@@ -194,6 +194,8 @@ export default function NewReleasePage() {
   const [uploadIssues, setUploadIssues] = useState(null);
   const [showUploadSourcePopup, setShowUploadSourcePopup] = useState(false);
   const uploadSourceRef = useRef(null);
+  const uploadNotifyRef = useRef(false);   // Round 738 — also post to the Telegram Upload group
+  const [uploadNotify, setUploadNotify] = useState(false);
 
   // Round 88 item 3 — floating Save button, same pattern as the release
   // detail page's SaveBar: only shows once the real "Tạo Release" button
@@ -874,6 +876,19 @@ export default function NewReleasePage() {
     // first-time Media Booking / package ticket). Validation already passed
     // in startCreateAndSendUpload() before we got here.
     if (navMode === "sendUpload") {
+      if (uploadNotifyRef.current) {
+        // Round 738 — Upload-group post; the Drive folder (fire-and-forget above) may not be linked yet, so wait a moment
+        uploadNotifyRef.current = false;
+        setTimeout(async () => {
+          try {
+            const { data: sd } = await supabase.auth.getSession();
+            const res = await fetch("/api/release-upload-notice", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sd?.session?.access_token || ""}` }, body: JSON.stringify({ releaseId: String(data.id) }) });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || !j.ok) alert("Upload sent, but the Upload-group message failed: " + (j.error || res.status));
+            else if (j.untagged?.length) alert("Posted to the Upload group. Not tagged (no /link yet): " + j.untagged.join(", "));
+          } catch (e) { alert("Upload sent, but the Upload-group message failed: " + e.message); }
+        }, 4000);
+      }
       if (!uploadSent) {
         const { data: uploadTab } = await supabase.from("ticket_tabs").select("id").eq("key", "newrelease_upload").single();
         if (uploadTab) {
@@ -1602,6 +1617,10 @@ export default function NewReleasePage() {
               <p style={{ fontSize: 12, color: "var(--text-faint)", marginTop: 0, marginBottom: 16 }}>
                 Tạo release và gửi Upload ngay (giống bấm Send Upload ở trang chi tiết).
               </p>
+              <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, marginBottom: 14, cursor: "pointer" }}>
+                <input type="checkbox" checked={uploadNotify} onChange={(e) => setUploadNotify(e.target.checked)} style={{ marginTop: 2 }} />
+                <span>Also post to the Upload group (Telegram) — tags Hiếu &amp; Tâm</span>
+              </label>
               <div style={{ display: "flex", gap: 10 }}>
                 {[["label", "Label upload"], ["ops", "OPS upload"]].map(([k, l]) => (
                   <button
@@ -1610,6 +1629,7 @@ export default function NewReleasePage() {
                     className={styles.btnPrimary}
                     onClick={(e) => {
                       uploadSourceRef.current = k;
+                      uploadNotifyRef.current = uploadNotify;
                       setShowUploadSourcePopup(false);
                       handleSubmit({ preventDefault() {} }, "sendUpload");
                     }}
