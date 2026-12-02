@@ -408,7 +408,7 @@ export async function POST(request) {
     try {
       await m.transport.sendMail({
         from: m.from, replyTo: d.contact_email || m.replyTo, to,
-        subject: `${body.infoDemo ? "[DEMO] " : ""}[Khai báo bản quyền] ${replaced ? "THAY THẾ — " : ""}${d.song_title} — ${d.performer || ""}`.slice(0, 170),
+        subject: `[Khai báo bản quyền] ${replaced ? "THAY THẾ — " : ""}${d.song_title} — ${d.performer || ""}`.slice(0, 170),
         html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có khai báo bản quyền ${replaced ? "<b>thay thế khai báo cũ</b> " : "mới "}cho ca khúc <b>${esc(d.song_title)}</b>${d.performer ? ` — ${esc(d.performer)}` : ""}.</p>${rightsText({ ...row, id, created_at: new Date().toISOString() })}<p>Người gửi: <b>${esc(d.signer_name)}</b>${d.signer_role ? ` (${esc(d.signer_role)})` : ""} · Email: ${esc(d.contact_email || "—")}${replaced ? `<br>Lý do thay đổi: ${esc(reason)}` : ""}</p><p><b>Link Drive data:</b> ${driveLine}</p><p><a href="${esc(siteOrigin(request))}/tickets/khai-bao-ban-quyen">Mở ticket Khai báo bản quyền</a></p></div>`,
         attachments: [...(b64 ? [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }] : []), ...(ib64 ? [{ filename: infoAttachName(rel?.did, d.song_title, d.performer), content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
       });
