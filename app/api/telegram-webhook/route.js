@@ -10,6 +10,7 @@ import { loadStuck, loadChatSignals, loadOwners, renderActions } from "../../../
 import { loadIntakeGaps } from "../../../lib/tgIntake";
 import { internalChatIds, isInternalChat, isExtraChat, isArChat } from "../../../lib/tgChats";
 import { arRecapHtml } from "../../../lib/tgArRecap";
+import { RECAP_KEYBOARD, parseRecapArgs, dmRecapHtml, handleRecapCb } from "../../../lib/tgDmRecap";
 import { releaseList, releaseWhich, HELP_RELEASE } from "../../../lib/tgRelease";
 import { runLink } from "../../../lib/tgLinks";
 import { setAlerts } from "../../../lib/tgAlerts";
@@ -90,7 +91,7 @@ export async function POST(request) {
     const cb = update.callback_query, tg = (method, body) => fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     try {
       const data = String(cb.data || "");   // Round 625 # song tag buttons (tp:/tx:), Round 630 reminder buttons (rm:)
-      const res = !supabaseAdmin ? { answer: "Chưa cấu hình." } : data.startsWith("pg:") ? await handlePageCb(supabaseAdmin, token, cb) : /^(ak|fb|ck):/.test(data) ? await handleAskCb(supabaseAdmin, cb, linkedProfile) : /^t[px]:/.test(data) ? await handleTagPick(supabaseAdmin, cb, linkedProfile) : data.startsWith("rm:") ? await handleReminder(supabaseAdmin, cb, linkedProfile) : data.startsWith("ua:") ? await handleUploadAsk(supabaseAdmin, cb, linkedProfile) : data.startsWith("cr:") ? await handleCreateCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tk:") ? await handleTicketCb(supabaseAdmin, cb, linkedProfile) : /^w[tx]:/.test(data) ? await handleWatchCb(supabaseAdmin, cb, linkedProfile) : await handleDecision(supabaseAdmin, cb, linkedProfile);
+      const res = !supabaseAdmin ? { answer: "Chưa cấu hình." } : data.startsWith("pg:") ? await handlePageCb(supabaseAdmin, token, cb) : data.startsWith("rc:") ? await handleRecapCb(supabaseAdmin, token, cb) : /^(ak|fb|ck):/.test(data) ? await handleAskCb(supabaseAdmin, cb, linkedProfile) : /^t[px]:/.test(data) ? await handleTagPick(supabaseAdmin, cb, linkedProfile) : data.startsWith("rm:") ? await handleReminder(supabaseAdmin, cb, linkedProfile) : data.startsWith("ua:") ? await handleUploadAsk(supabaseAdmin, cb, linkedProfile) : data.startsWith("cr:") ? await handleCreateCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tk:") ? await handleTicketCb(supabaseAdmin, cb, linkedProfile) : /^w[tx]:/.test(data) ? await handleWatchCb(supabaseAdmin, cb, linkedProfile) : await handleDecision(supabaseAdmin, cb, linkedProfile);
       await tg("answerCallbackQuery", { callback_query_id: cb.id, text: res.answer });
       if (res.clearButtons && cb.message) await tg("editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
       if (res.markup && cb.message) await tg("editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: res.markup });
@@ -215,6 +216,12 @@ export async function POST(request) {
       else if (cmd === "alert" || cmd === "alerts") out = await setAlerts(m.from.id, arg);
       else if (cmd === "tagalert") out = await setTagAlerts(m.from.id, arg);
       else if (cmd === "mytasks") { const lk = await linkedProfile(m.from.id); out = lk ? await myTasksHtml(lk.profile_id) : esc(LINK_ASK); }
+      else if (cmd === "recap") {   // Round 740 — recap in the DM: AR group, Ops group or both (membership is checked per group)
+        const { which, yesterday } = parseRecapArgs(arg);
+        if (!which) { await reply(token, m, "Bạn muốn recap nhóm nào?", false, RECAP_KEYBOARD); return NextResponse.json({ ok: true }); }
+        await reply(token, m, await dmRecapHtml(supabaseAdmin, token, m.from.id, which, yesterday), true);
+        return NextResponse.json({ ok: true });
+      }
       else if (cmd === "misses") { const lk = await linkedProfile(m.from.id); out = lk ? await missesHtml(supabaseAdmin, lk.profile_id) : esc(LINK_ASK); }   // Round 661
     } catch (e) { out = "Lỗi: " + e.message; }
     if (out) { await sendTelegramTo(m.chat.id, cmd === "mytasks" || cmd === "misses" ? out : esc(out)); return NextResponse.json({ ok: true }); }
@@ -225,6 +232,18 @@ export async function POST(request) {
     const cmd = cmdMatch[1].toLowerCase();
     if (cmd === "help") { await reply(token, m, helpHtml(isExtra), true); return NextResponse.json({ ok: true }); }   // Round 643c — /help in a group
     if (isAr && cmd === "recap") {   // Round 662 — AR group: recap of THIS group only
+      const argTxt = text.slice(cmdMatch[0].length);
+      if (/\b(dm|riêng|rieng|private|inbox)\b/i.test(argTxt) && m.from?.id) {   // Round 740 — "/recap dm": send it to the asker's DM, not the group
+        try {
+          const lk = await linkedProfile(m.from.id);
+          if (!lk?.dm_chat_id) await reply(token, m, "Để nhận recap riêng, nhắn riêng cho mình /link email-app rồi /code nhé.", false);
+          else {
+            await sendTelegramTo(lk.dm_chat_id, await arRecapHtml(supabaseAdmin, /hôm qua|hom qua|yesterday|qua/i.test(argTxt)));
+            await reply(token, m, "📩 Đã gửi recap vào tin nhắn riêng cho bạn.", false);
+          }
+        } catch (e) { console.error("[friday AR /recap dm]", e.message); await reply(token, m, "Mình chưa gửi được vào tin nhắn riêng — bạn nhắn /start cho mình trước nhé.", false); }
+        return NextResponse.json({ ok: true });
+      }
       try { await reply(token, m, await arRecapHtml(supabaseAdmin, /hôm qua|hom qua|yesterday|qua/i.test(text.slice(cmdMatch[0].length))), true); } catch (e) { console.error("[friday AR /recap]", e.message); await reply(token, m, "Mình gặp lỗi khi tóm tắt chat AR, bạn thử lại sau ít phút nhé.", false); }
       return NextResponse.json({ ok: true });
     }

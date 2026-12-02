@@ -63,7 +63,13 @@ export async function GET(request) {
   if (list !== "all") query = query.eq("status", list);
   if (text) {
     const tk = textKey(text);
-    query = query.or(`song_title.ilike.%${text}%,performer.ilike.%${text}%${tk ? `,title_key.ilike.%${tk}%,artist_key.ilike.%${tk}%` : ""}`);
+    // Round 740 — a DID typed in the search also finds its declarations (via the release)
+    let didIds = [];
+    if (/[A-Za-z]{2,}-?\d|\d{4,}/.test(text)) {
+      const { data: rl } = await supabaseAdmin.from("releases").select("id").ilike("did", `%${text}%`).limit(50);
+      didIds = (rl || []).map((r) => r.id);
+    }
+    query = query.or(`song_title.ilike.%${text}%,performer.ilike.%${text}%${tk ? `,title_key.ilike.%${tk}%,artist_key.ilike.%${tk}%` : ""}${didIds.length ? `,release_id.in.(${didIds.join(",")})` : ""}`);
   }
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });

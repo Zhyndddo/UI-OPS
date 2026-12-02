@@ -436,7 +436,7 @@ export async function POST(request) {
     await logAndNotifyDeclaration({
       id, title: d.song_title, performer: d.performer, composer: d.composer, type: info?.release_type || rel?.single_album_ep || "", releaseDate: info?.release_date || rel?.release_date || "",
       label: info?.label || "", sender: d.signer_name, role: d.signer_role || "", email: d.contact_email || "", owned: d.owned, licensed: d.licensed, replaced: replaced ? "có" : "",
-      pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "",
+      pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "", did: rel?.did || "",
     });
   } catch (e) { console.error("[rights-declaration] notice failed:", e.message); }
   return NextResponse.json({ ok: true, pdfSaved: !!pdfUrl, emailed, signRequested: sign.status === "sent", signTest: sign.test, holderMailed, replaced: !!replaced }, { headers: noStore });
