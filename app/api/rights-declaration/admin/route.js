@@ -37,6 +37,23 @@ export async function GET(request) {
     if (!t) return NextResponse.json({ error: "Could not make a link (bad release id or no secret configured)." }, { status: 400, headers: noStore });
     return NextResponse.json({ url: `${new URL(request.url).origin}/khai-bao/${t}` }, { headers: noStore });
   }
+  if (q.get("missing")) {   // Round 741 — products with NO live rights declaration + the artist form link (/newproject/<token>), for the dashboard export
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(q.get("from") || "") ? q.get("from") : "", to = /^\d{4}-\d{2}-\d{2}$/.test(q.get("to") || "") ? q.get("to") : "";
+    const origin = new URL(request.url).origin;
+    const { data: decl } = await supabaseAdmin.from("rights_declarations").select("release_id, status").in("status", ["pending", "confirmed"]).not("release_id", "is", null).limit(20000);
+    const have = new Set((decl || []).map((d) => d.release_id));
+    const out = [];
+    for (let page = 0; page < 40; page++) {   // up to 20 000 releases, 500 at a time
+      let rq = supabaseAdmin.from("releases").select("id, did, title, main_artist, label, release_date, single_album_ep").order("release_date", { ascending: false }).order("id").range(page * 500, page * 500 + 499);
+      if (from) rq = rq.gte("release_date", from);
+      if (to) rq = rq.lte("release_date", to);
+      const { data: rs, error } = await rq;
+      if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
+      for (const r of rs || []) if (!have.has(r.id)) { const t = makeRightsToken(r.id); if (t) out.push({ did: r.did, title: r.title, artist: r.main_artist, label: r.label, release_date: r.release_date, type: r.single_album_ep, link: `${origin}/newproject/${t}` }); }
+      if (!rs || rs.length < 500) break;
+    }
+    return NextResponse.json({ rows: out }, { headers: noStore });
+  }
   if (q.get("search") != null) {
     const s = q.get("search").trim().replace(/[%,()]/g, " ").slice(0, 60);
     if (s.length < 2) return NextResponse.json({ releases: [] }, { headers: noStore });

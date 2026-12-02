@@ -613,6 +613,16 @@ export default function ReleasesDashboard() {
   // pageSize, accumulating until a page comes back short (same loop
   // shape as lib/helpers.js's fetchAllRows, adapted here since the
   // query needs the live filters/sort/search, not a fixed builder).
+  // Round 741 — products with no pending/confirmed rights declaration, each with its /newproject/<token> link; uses the dashboard's release-date range when set
+  async function exportMissingRights() {
+    const { data: sd } = await supabase.auth.getSession();
+    const qs = new URLSearchParams({ missing: "1", ...(dateRangeStart ? { from: dateRangeStart } : {}), ...(dateRangeEnd ? { to: dateRangeEnd } : {}) });
+    const res = await fetch(`/api/rights-declaration/admin?${qs}`, { headers: { Authorization: `Bearer ${sd?.session?.access_token || ""}` } });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+    return j.rows || [];
+  }
+
   async function exportMatchingReleases() {
     const EXPORT_PAGE_SIZE = 1000;
     let all = [];
@@ -1290,6 +1300,14 @@ export default function ReleasesDashboard() {
               match (see exportMatchingReleases above), not just this
               page's on-screen 25/50/100 rows. */}
           <ExportButton columns={EXPORT_COLUMNS} filename={`releases-export-${dateStr(new Date())}`} fetchRows={exportMatchingReleases} />
+          {(isAdminOrAbove(profile) || profile?.segment === "AR") && (
+            <ExportButton
+              label="Missing rights"
+              columns={[{ key: "did", label: "DID" }, { key: "title", label: "Title" }, { key: "artist", label: "Artist" }, { key: "label", label: "Label" }, { key: "type", label: "Type" }, { key: "release_date", label: "Release date" }, { key: "link", label: "Form link (/newproject)" }]}
+              filename={`missing-rights-${dateStr(new Date())}`}
+              fetchRows={exportMissingRights}
+            />
+          )}
           <AdvFilterPanel
             styles={styles}
             open={advOpen}
