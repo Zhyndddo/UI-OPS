@@ -368,6 +368,7 @@ export default function NewReleasePage() {
       drive_link: form.drive_link || null,
       upc: form.upc || null,
       brief: form.brief || null,
+      note_ar: form.brief || null,   // Round 745 — the detail page reads note_ar (per-team notes), not the old brief column, so the Next Step Note vanished after creation
     };
 
     const dup = await checkDuplicateRelease(payload);

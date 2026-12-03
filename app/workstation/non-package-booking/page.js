@@ -413,13 +413,14 @@ function NpbCell({ category, expanded, onToggle, bookedTickets, cellEntries, onC
   const allDone = cellEntries.length > 0 && cellEntries.every((e) => e.status === (isTiktok ? "Done" : "Đã Chạy"));
   const anyProgress = cellEntries.some((e) => e.status && e.status !== firstStatus);
   const dotColor = cellEntries.length === 0 ? "var(--text-faint)" : allDone ? (isTiktok ? colors.Done : colors["Đã Chạy"]) : anyProgress ? (isTiktok ? colors["Đã Gửi"] : colors["Đang Chạy"]) : colors[firstStatus];
-  const summary = added === 0 && booked === 0 ? "—" : `${added}${booked > 0 ? ` / ${booked}` : ""}`;
+  const reached = booked > 0 && added >= booked;   // Round 744 — enough added: the cell says DONE (still opens to add more)
+  const summary = reached ? "DONE" : added === 0 && booked === 0 ? "—" : `${added}${booked > 0 ? ` / ${booked}` : ""}`;
   const over = booked > 0 && added > booked;
 
   return (
     <td style={{ verticalAlign: "top", minWidth: 120, position: "relative", boxShadow: expanded ? "inset 0 0 0 2px var(--accent)" : "none" }}>
-      <div onClick={onToggle} style={{ cursor: "pointer", textAlign: "center", padding: "6px 4px" }} title={booked > 0 ? `added ${added} of booked ${booked}` : "no booked number on a ticket yet"}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: over ? "#ff9d5c" : undefined }}>{summary}</div>
+      <div onClick={onToggle} style={{ cursor: "pointer", textAlign: "center", padding: "6px 4px" }} title={booked > 0 ? `${reached ? "DONE — " : ""}added ${added} of booked ${booked}` : "no booked number on a ticket yet"}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: reached ? "#2e9d5b" : over ? "#ff9d5c" : undefined }}>{summary}</div>
         <div style={{ width: 7, height: 7, borderRadius: "50%", background: dotColor, margin: "3px auto 0" }} />
       </div>
       {expanded && (
