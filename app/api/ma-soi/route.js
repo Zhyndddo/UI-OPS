@@ -2,24 +2,48 @@
 // with the CALLER'S profile id taken from the login token, so nobody can act as somebody else. The game tables are never read from the browser.
 import { NextResponse } from "next/server";
 import { getCallerProfile, supabaseAdmin } from "../../../lib/supabaseAdmin";
+import { makeGuestToken, readGuestToken } from "../../../lib/maSoiGuest";
+import { countHits, addHit, clientIp } from "../../../lib/eventRateLimit";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store" };
 const ACT_KINDS = new Set(["wolf_vote", "wolf_confirm", "seer", "guard", "witch", "vote", "hunter", "cupid", "wwolf", "silence", "whisper", "detect", "scry", "medium", "model", "ghost", "rob"]);
+const NIL = "00000000-0000-0000-0000-000000000000";
+// Round 749 — guests (no account) may only play: look, join / leave, answer, chat. Everything that opens / starts / cancels a game or is a dev tool needs an account.
+const GUEST_OK = new Set(["state", "join", "leave", "resume", "act", "chat_load", "chat_list", "chat_send", "role_token"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request) {
   const caller = await getCallerProfile(request);
-  if (!caller) return NextResponse.json({ error: "Not signed in." }, { status: 401, headers: noStore });
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   let body = {};
   try { body = await request.json(); } catch (e) { body = {}; }
-  const p = caller.id;
+  // who is calling: an account, or a guest pass, or nobody yet (can only look at the lobby and join)
+  const guestId = caller ? null : readGuestToken(request.headers.get("x-ms-guest"));
+  if (!caller && !GUEST_OK.has(body.action)) return NextResponse.json({ error: guestId ? "Chỉ tài khoản VIEENT mới dùng được chức năng này." : "Not signed in." }, { status: guestId ? 403 : 401, headers: noStore });
+  let newPass = null;
+  let p = caller ? caller.id : guestId || NIL;
+  if (!caller && !guestId && body.action !== "state" && body.action !== "join") return NextResponse.json({ error: "Hãy nhập biệt danh và bấm Tham gia trước." }, { status: 401, headers: noStore });
   let fn, args;
   switch (body.action) {
     case "state": fn = "ms_state"; args = { p_profile: p }; break;
-    case "join": fn = "ms_join"; args = { p_profile: p }; break;
+    case "join": {
+      // Round 749 — join with the account name, or with an alias (a guest must give an alias)
+      const alias = String(body.alias || "").replace(/[\u0000-\u001f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 24);
+      const useAlias = !caller || body.as === "alias";
+      if (useAlias && alias.length < 2) return NextResponse.json({ error: "Biệt danh cần ít nhất 2 ký tự." }, { status: 400, headers: noStore });
+      if (!caller && !guestId) {
+        const ip = clientIp(request);
+        if (countHits("ms-guest:" + ip) >= 12) return NextResponse.json({ error: "Quá nhiều lượt tham gia từ mạng này, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
+        addHit("ms-guest:" + ip);
+        newPass = makeGuestToken();
+        if (!newPass) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
+        p = newPass.id;
+      }
+      fn = "ms_join"; args = { p_profile: p, p_alias: useAlias ? alias : null, p_guest: !caller };
+      break;
+    }
     case "leave": fn = "ms_leave"; args = { p_profile: p }; break;
     case "resume": fn = "ms_resume"; args = { p_profile: p }; break;
     case "create": fn = "ms_create"; args = { p_profile: p, p_auto: Math.max(0, Math.min(30, parseInt(body.auto, 10) || 0)) }; break;
@@ -74,11 +98,12 @@ export async function POST(request) {
     return NextResponse.json({ error: (missing ? "Thiếu hàm trên database — hãy chạy các file SQL Ma Sói mới nhất (round 595 / 596)." : "Lỗi hệ thống, thử lại sau.") + detail }, { status: 500, headers: noStore });
   }
   if (data && data.error) return NextResponse.json({ error: data.error }, { status: 400, headers: noStore });
+  const passOut = newPass ? { guest_token: newPass.token } : {};
   // Round 584 — after a change, send the fresh game state back in the same reply so the page does not need a second round trip
   // (one fewer login check + database call per click = noticeably snappier).
   if (body.action !== "state" && !String(body.action).startsWith("chat_") && body.action !== "bots_chat" && body.action !== "role_token") {   // chat calls skip the state refetch: they must stay cheap
     const st = await supabaseAdmin.rpc("ms_state", { p_profile: p });
-    if (!st.error && st.data && !st.data.error) return NextResponse.json({ ...(data && typeof data === "object" ? data : { ok: true }), state: st.data }, { headers: noStore });
+    if (!st.error && st.data && !st.data.error) return NextResponse.json({ ...(data && typeof data === "object" ? data : { ok: true }), ...passOut, state: st.data }, { headers: noStore });
   }
-  return NextResponse.json(data || { ok: true }, { headers: noStore });
+  return NextResponse.json({ ...(data || { ok: true }), ...passOut }, { headers: noStore });
 }

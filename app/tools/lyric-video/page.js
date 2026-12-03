@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell from "../../../lib/AppShell";
 import styles from "../../shared.module.css";
+import LyricTimerPanel from "../../../lib/LyricTimerPanel";
 
 // Round 742 — Lyric video (Đĩa Nhạc Quê Hương): MV + lời từng chữ (LRC) + tên bài + ca sĩ -> video, một hoặc nhiều bài.
 // This page is ONLY the screen. Rendering happens on the staff member's own computer: a small local program
 // ("DNQH helper", dnqh_helper.py) drives Concat there and listens on http://127.0.0.1:7421. Files go from the
 // browser straight to that local program — nothing is uploaded to this site or to Supabase, nothing is stored here.
+// Round 743 — "Làm lời" on each row opens lib/LyricTimerPanel.js: time the lyrics on the MV itself, the result becomes the row's LRC (offset 0).
 // The helper only answers sites listed in its allowed-origins file, so each machine needs this site's address added once.
 const HELPER = "http://127.0.0.1:7421";
 const VIDEO_RE = /\.(mp4|mov|m4v|mkv|webm)$/i;
@@ -29,6 +31,7 @@ export default function LyricVideoPage() {
   const [rows, setRows] = useState([newRow()]);
   const [running, setRunning] = useState(false);
   const [msg, setMsg] = useState("");
+  const [timer, setTimer] = useState(null);              // { id, file, text } while the "Làm lời" panel is open
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const stopRef = useRef(false);
@@ -73,6 +76,19 @@ export default function LyricVideoPage() {
     setRows((o) => [...o.filter((r) => r.mv || r.lrc || r.title || r.artist), ...add]);
     const noLrc = add.filter((r) => !r.lrc).length;
     setMsg(`Đã thêm ${add.length} bài.` + (noLrc ? ` ${noLrc} bài chưa có file lời trùng tên — chọn tay.` : ""));
+  }
+
+  async function openTimer(r) {
+    if (!r.mv) { setMsg("Chọn MV trước rồi mới làm lời."); return; }
+    let text = "";
+    if (r.lrc) { try { text = await r.lrc.text(); } catch (e) { text = ""; } }
+    setTimer({ id: r.id, file: r.mv, text });
+  }
+  function timerDone(lrcText) {
+    const name = baseName(timer.file.name) + ".lrc";
+    upd(timer.id, { lrc: new File([lrcText], name, { type: "text/plain" }), offset: "0" });   // timed on the MV itself: no offset
+    setMsg(`Đã gắn lời vừa làm (${name}) vào bài, offset = 0.`);
+    setTimer(null);
   }
 
   const problem = (r) => (!r.mv ? "thiếu MV" : !r.lrc ? "thiếu file lời" : !r.title.trim() ? "thiếu tên bài" : !r.artist.trim() ? "thiếu ca sĩ" : !/^-?\d+$/.test(String(r.offset).trim() || "0") ? "offset phải là số (mili giây)" : "");
@@ -167,7 +183,7 @@ export default function LyricVideoPage() {
         </div>
 
         <div style={{ overflowX: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 940 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1040 }}>
             <thead><tr>
               <th style={{ ...th, width: 30 }}>#</th><th style={th}>MV</th><th style={th}>File lời (LRC)</th><th style={th}>Tên bài</th><th style={th}>Ca sĩ</th>
               <th style={{ ...th, width: 110 }} title="Nếu MV bắt đầu giữa bài: số mili giây của bài hát ứng với giây 0 của MV">Offset (ms)</th>
@@ -181,7 +197,8 @@ export default function LyricVideoPage() {
                   <tr key={r.id}>
                     <td style={{ ...cell, color: "var(--text-faint)" }}>{i + 1}</td>
                     <td style={cell}><button type="button" style={fileBtn} disabled={lock} title={r.mv?.name || ""} onClick={() => pickFile(r.id, "mv", "video/*,.mkv")}>{r.mv ? r.mv.name : "Chọn MV..."}</button></td>
-                    <td style={cell}><button type="button" style={fileBtn} disabled={lock} title={r.lrc?.name || ""} onClick={() => pickFile(r.id, "lrc", ".lrc,.txt")}>{r.lrc ? r.lrc.name : "Chọn file lời..."}</button></td>
+                    <td style={{ ...cell, whiteSpace: "nowrap" }}><button type="button" style={{ ...fileBtn, maxWidth: 150, width: "auto", display: "inline-block", verticalAlign: "middle" }} disabled={lock} title={r.lrc?.name || ""} onClick={() => pickFile(r.id, "lrc", ".lrc,.txt")}>{r.lrc ? r.lrc.name : "Chọn file lời..."}</button>
+                      <button type="button" className={styles.btnSmall} style={{ marginLeft: 6 }} disabled={lock || !r.mv} title={r.mv ? "Bấm thời gian từng chữ ngay trên MV này" : "Chọn MV trước"} onClick={() => openTimer(r)}>{r.lrc ? "Sửa lời" : "Làm lời"}</button></td>
                     <td style={cell}><input style={inp} value={r.title} disabled={lock} onChange={(e) => upd(r.id, { title: e.target.value })} placeholder="NÊN ĐÔI" /></td>
                     <td style={cell}><input style={inp} value={r.artist} disabled={lock} onChange={(e) => upd(r.id, { artist: e.target.value })} placeholder="NHƯ NGỌC" /></td>
                     <td style={cell}><input style={{ ...inp, textAlign: "right" }} value={r.offset} disabled={lock} inputMode="numeric" onChange={(e) => upd(r.id, { offset: e.target.value })} /></td>
@@ -208,9 +225,10 @@ export default function LyricVideoPage() {
           {msg && <span style={{ fontSize: 13 }}>{msg}</span>}
         </div>
         <p style={{ color: "var(--text-faint)", fontSize: 12.5, marginTop: 18, maxWidth: 760, lineHeight: 1.6 }}>
-          Video dựng lần lượt từng bài, giữ trang này mở cho tới khi xong. Đóng cửa sổ Concat trước khi dựng. File lời phải là LRC có thời gian từng chữ (xuất từ Lyric Timer).
+          Video dựng lần lượt từng bài, giữ trang này mở cho tới khi xong. Đóng cửa sổ Concat trước khi dựng. File lời phải là LRC có thời gian từng chữ: bấm "Làm lời" trên từng dòng để tự làm ngay trên MV (khi đó offset = 0).
         </p>
       </main>
+      {timer && <LyricTimerPanel file={timer.file} initialText={timer.text} onDone={timerDone} onClose={() => setTimer(null)} />}
     </AppShell>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell from "../../lib/AppShell";
+import { useAuth } from "../../lib/AuthContext";
 import { supabase } from "../../lib/supabaseClient";
 import { howlOnce, playHowl, getSound, setSound } from "../../lib/maSoiHowl";
 import MaSoiChat, { MaSoiDevTools } from "../../lib/MaSoiChat";
@@ -135,7 +136,19 @@ function SoundControl() {
   );
 }
 
+function PublicShell({ children }) {
+  return <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--text)" }}>{children}</div>;
+}
+
 export default function MaSoiPage() {
+  const { session, profile, loading: authLoading } = useAuth();
+  const isGuest = !authLoading && !session;
+  const myName = profile?.name || (profile?.email ? String(profile.email).split("@")[0] : "");
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinAs, setJoinAs] = useState("account");   // Round 749 — "account" | "alias"
+  const [alias, setAliasRaw] = useState("");
+  const setAlias = (v) => { setAliasRaw(v); try { localStorage.setItem("ms_alias", v); } catch (e) { /* ignore */ } };
+  useEffect(() => { try { const v = localStorage.getItem("ms_alias"); if (v) setAliasRaw(v.slice(0, 24)); } catch (e) { /* ignore */ } }, []);
   const [st, setSt] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -151,9 +164,12 @@ export default function MaSoiPage() {
 
   const call = useCallback(async (body) => {
     const { data } = await supabase.auth.getSession();
-    const r = await fetch("/api/ma-soi", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data?.session?.access_token || ""}` }, body: JSON.stringify(body) });
+    const tok = data?.session?.access_token || "";
+    let pass = ""; try { pass = localStorage.getItem("ms_guest") || ""; } catch (e) { /* ignore */ }   // Round 749 — guest pass (no account)
+    const r = await fetch("/api/ma-soi", { method: "POST", headers: { "Content-Type": "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : pass ? { "x-ms-guest": pass } : {}) }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+    if (j.guest_token) { try { localStorage.setItem("ms_guest", j.guest_token); } catch (e) { /* ignore */ } }
     return j;
   }, []);
 
@@ -197,8 +213,9 @@ export default function MaSoiPage() {
   // Round 582 — the howl plays once per game, the first time this person sees their role card (= game start / role reveal)
   useEffect(() => { if (g?.id && roleCard) howlOnce(`ms_howl_${g.id}`); }, [g?.id, !!roleCard]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const Shell = isGuest ? PublicShell : AppShell;   // Round 749 — /ma-soi is open to everyone: no login = guest page without the app sidebar
   return (
-    <AppShell>
+    <Shell>
       <div style={{ maxWidth: 760, margin: "0 auto", padding: "16px 14px 60px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "0 0 4px" }}>
           <h1 style={{ fontSize: 22, margin: 0 }}>🐺 Ma Sói</h1>
@@ -209,6 +226,7 @@ export default function MaSoiPage() {
         </p>
         {err && <div style={{ ...card, borderColor: "#ff6b6b", color: "#ff9a9a", fontSize: 13.5 }}>{err}</div>}
         {!st && !err && <div style={{ fontSize: 14, color: "var(--text-faint)" }}>Đang tải…</div>}
+        {isGuest && <div style={{ fontSize: 12.5, color: "var(--text-faint)", margin: "0 0 10px" }}>Bạn đang xem với tư cách khách. Nhân viên VIEENT có thể <a href="/login" style={{ color: "#ff9a4a" }}>đăng nhập</a> để chơi bằng tài khoản.</div>}
 
         {st && !g && (
           <div style={card}>
@@ -235,10 +253,32 @@ export default function MaSoiPage() {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {st.joined
                 ? <button type="button" style={btnGhost} disabled={busy} onClick={() => run({ action: "leave" })}>Rời hàng chờ</button>
-                : <button type="button" style={btn} disabled={busy} onClick={() => run({ action: "join" })}>Tham gia</button>}
+                : <button type="button" style={btn} disabled={busy} onClick={() => setJoinOpen((v) => !v)}>Tham gia</button>}
               {st.dev && <button type="button" style={btn} disabled={busy || st.players.length < 4} onClick={() => run({ action: "start" })}>Bắt đầu ngay ({st.players.length})</button>}
               {st.dev && <button type="button" style={btnGhost} disabled={busy} onClick={() => { if (confirm("Huỷ ván này?")) run({ action: "cancel" }); }}>Huỷ ván</button>}
             </div>
+            {!st.joined && joinOpen && (
+              <div style={{ marginTop: 10, border: "1px solid var(--border)", borderRadius: 10, padding: 10, maxWidth: 420 }}>
+                <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>Bạn muốn vào làng với tên nào?</div>
+                {!isGuest && (
+                  <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, margin: "4px 0", cursor: "pointer" }}>
+                    <input type="radio" name="ms-as" checked={joinAs === "account"} onChange={() => setJoinAs("account")} /> Tên tài khoản: <b>{myName || "…"}</b>
+                  </label>
+                )}
+                {!isGuest && (
+                  <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, margin: "4px 0", cursor: "pointer" }}>
+                    <input type="radio" name="ms-as" checked={joinAs === "alias"} onChange={() => setJoinAs("alias")} /> Biệt danh (giấu danh tính)
+                  </label>
+                )}
+                {(isGuest || joinAs === "alias") && (
+                  <input value={alias} onChange={(e) => setAlias(e.target.value)} maxLength={24} placeholder="Biệt danh (2–24 ký tự)" autoComplete="off"
+                    style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", margin: "6px 0", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "inherit", fontSize: 16 }} />
+                )}
+                {isGuest && <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 6 }}>Bạn đang chơi với tư cách khách — không cần tài khoản. Hãy giữ nguyên trình duyệt này để quay lại đúng ván.</div>}
+                <button type="button" style={btn} disabled={busy || ((isGuest || joinAs === "alias") && alias.trim().length < 2)}
+                  onClick={() => run({ action: "join", as: isGuest ? "alias" : joinAs, alias: alias.trim() })}>Vào làng</button>
+              </div>
+            )}
           </div>
         )}
 
@@ -519,7 +559,7 @@ export default function MaSoiPage() {
 
         {g?.status === "lobby" && st.dev && <MaSoiDevTools status="lobby" call={call} onChanged={load} />}
 
-        {g && g.status !== "lobby" && st.joined && <MaSoiChat gid={g.id} status={g.status} dayNo={g.day_no} phaseKey={`${g.phase}-${g.stage}-${g.day_no}`} cards={st.cards} call={call} dev={st.dev} onChanged={load} />}
+        {g && g.status !== "lobby" && st.joined && <MaSoiChat gid={g.id} status={g.status} dayNo={g.day_no} phaseKey={`${g.phase}-${g.stage}-${g.day_no}`} cards={st.cards} call={call} dev={st.dev} guest={isGuest} onChanged={load} />}
 
         {g && g.status !== "lobby" && (
           <div style={card}>
@@ -550,6 +590,6 @@ export default function MaSoiPage() {
           </div>
         )}
       </div>
-    </AppShell>
+    </Shell>
   );
 }
