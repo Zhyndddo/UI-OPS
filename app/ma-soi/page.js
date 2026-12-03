@@ -287,7 +287,7 @@ export default function MaSoiPage() {
             <div style={{ ...card, display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <div>
                 <div style={{ fontWeight: 800, fontSize: 16 }}>{PHASE_LABEL[g.phase] || ""} · Ngày {g.day_no}</div>
-                {g.status === "running" && <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>Còn lại <Countdown endsAt={g.ends_at} skew={skew} /> · {st.progress.answered}/{st.progress.expected} đã xong</div>}
+                {g.status === "running" && <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>{g.ends_at ? <>Còn lại <Countdown endsAt={g.ends_at} skew={skew} /> · </> : null}{st.progress.answered}/{st.progress.expected} đã xong</div>}
                 {g.status === "running" && st.waiting && <Waiting w={st.waiting} />}
               </div>
               {st.dev && <button type="button" style={btnGhost} disabled={busy} onClick={() => { if (confirm("Huỷ ván đang chơi?")) run({ action: "cancel" }); }}>Huỷ ván</button>}
