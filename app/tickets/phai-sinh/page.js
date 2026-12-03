@@ -362,7 +362,10 @@ export default function PhaiSinhList() {
               <div className={styles.eyebrow}>// Ticket</div>
               <h1 className={styles.title} style={{ marginBottom: 0 }}>Phái Sinh</h1>
             </div>
-            <Link href="/tickets/phai-sinh/new" className={styles.btnPrimary}>+ New Ticket</Link>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <Link href="/tickets/phai-sinh/inbox" className={styles.btnSmall}>📥 Hộp thư form</Link>
+              <Link href="/tickets/phai-sinh/new" className={styles.btnPrimary}>+ New Ticket</Link>
+            </div>
           </div>
 
           <SearchBox value={query} onChange={setQuery} placeholder="Search this list…" />

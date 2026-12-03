@@ -1,0 +1,98 @@
+"use client";
+// Round 753 — AR inbox for the public Phái sinh form (/newphaisinh): read each submission, turn it into tickets, or reject it.
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import AppShell from "../../../../lib/AppShell";
+import { supabase } from "../../../../lib/supabaseClient";
+import styles from "../../../shared.module.css";
+
+const aiText = (a) => (!a || !a.level ? "—" : a.level === "none" ? "Không dùng AI" : a.level === "all" ? "100% AI (không nhận)" : "Có dùng AI: " + [a.parts?.song && "sáng tác", a.parts?.beat && "beat", a.parts?.vocal && "vocal"].filter(Boolean).join(", "));
+const fmt = (iso) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
+
+export default function PhaiSinhInboxPage() {
+  const [tab, setTab] = useState("new");
+  const [rows, setRows] = useState([]);
+  const [newCount, setNewCount] = useState(0);
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const call = useCallback(async (method, body, qs) => {
+    const { data } = await supabase.auth.getSession();
+    const r = await fetch("/api/phai-sinh-form/admin" + (qs || ""), { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${data?.session?.access_token || ""}` }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+    return j;
+  }, []);
+  const load = useCallback(async () => {
+    try { setErr(""); const j = await call("GET", null, `?list=${tab}`); setRows(j.rows || []); setNewCount(j.newCount || 0); } catch (e) { setErr(e.message); }
+  }, [call, tab]);
+  useEffect(() => { load(); }, [load]);
+
+  async function act(body, ok) {
+    setBusy(true); setErr(""); setMsg("");
+    try { await call("POST", body); setMsg(ok); await load(); } catch (e) { setErr(e.message); await load(); }
+    setBusy(false);
+  }
+  const chip = (on) => ({ padding: "6px 12px", borderRadius: 999, border: "1px solid " + (on ? "#ff7a1a" : "var(--border)"), background: on ? "rgba(255,122,26,.15)" : "transparent", color: "inherit", fontWeight: on ? 800 : 600, fontSize: 13, cursor: "pointer" });
+  const small = { padding: "7px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "inherit", fontWeight: 700, cursor: "pointer" };
+
+  return (
+    <AppShell>
+      <div className={styles.page}>
+        <div className={styles.container} style={{ maxWidth: 900 }}>
+          <Link href="/tickets/phai-sinh" className={styles.backLink}>← Phái sinh</Link>
+          <div className={styles.eyebrow}>// Form công khai</div>
+          <h1 className={styles.title}>Hộp thư form Phái sinh</h1>
+          <p style={{ fontSize: 12.5, color: "var(--text-faint)" }}>Link gửi cho đối tác: <code>/newphaisinh</code>. Mỗi bản phái sinh sẽ thành một ticket Phái sinh.</p>
+          {err && <div className={styles.errorBox}>{err}</div>}
+          {msg && <div style={{ color: "#4caf50", fontSize: 13.5, margin: "6px 0" }}>{msg}</div>}
+          <div style={{ display: "flex", gap: 8, margin: "10px 0" }}>
+            {[["new", `Mới${newCount ? ` (${newCount})` : ""}`], ["ticket", "Đã tạo ticket"], ["rejected", "Đã từ chối"]].map(([k, l]) => <button key={k} type="button" style={chip(tab === k)} onClick={() => { setTab(k); setOpen(null); }}>{l}</button>)}
+          </div>
+          {rows.length === 0 && <div style={{ fontSize: 14, color: "var(--text-faint)" }}>Chưa có form nào.</div>}
+          {rows.map((r) => {
+            const p = r.payload || {};
+            const isOpen = open === r.id;
+            return (
+              <div key={r.id} style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 12, marginBottom: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", cursor: "pointer" }} onClick={() => setOpen(isOpen ? null : r.id)}>
+                  <div>
+                    <b>{r.original_artist} – {r.original_title}</b>
+                    <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>{(p.tracks || []).length} bản phái sinh · {r.label} · {r.sender_name} · {fmt(r.created_at)}</div>
+                  </div>
+                  <span style={{ fontSize: 12 }}>{isOpen ? "▲" : "▼"}</span>
+                </div>
+                {isOpen && (
+                  <div style={{ marginTop: 10, fontSize: 13.5, lineHeight: 1.55 }}>
+                    <div><b>Người gửi:</b> {r.sender_name}{r.sender_role ? ` (${r.sender_role})` : ""} · <a href={`mailto:${r.contact_email}`}>{r.contact_email}</a></div>
+                    <div><b>Bài gốc:</b> {r.original_artist} – {r.original_title}{p.original_did ? ` · DID ${p.original_did}` : ""}{p.original_link ? <> · <a href={p.original_link} target="_blank" rel="noreferrer">link</a></> : null}</div>
+                    {p.note && <div><b>Ghi chú:</b> {p.note}</div>}
+                    {(p.tracks || []).map((t, i) => (
+                      <div key={i} style={{ borderTop: "1px solid var(--border)", marginTop: 8, paddingTop: 8 }}>
+                        <b>{i + 1}. {t.ten_bai}</b> — {t.version} · {t.artist}{t.release_date ? ` · phát hành ${t.release_date.split("-").reverse().join("/")}` : ""}
+                        <div>Composer: {t.composer || "—"} · Lyricist: {t.lyricist || "—"} · Producer: {t.producer || "—"} · Mixer: {t.mixer || "—"}{t.genre ? ` · ${t.genre}` : ""}</div>
+                        <div>AI: {aiText(t.ai_tagging)} · <a href={t.link_audio} target="_blank" rel="noreferrer">audio</a>{t.link_artwork ? <> · <a href={t.link_artwork} target="_blank" rel="noreferrer">artwork</a></> : null}</div>
+                        {t.lyrics && <div style={{ whiteSpace: "pre-wrap", color: "var(--text-faint)" }}>Lyrics: {t.lyrics.length > 200 ? t.lyrics.slice(0, 200) + "…" : t.lyrics}</div>}
+                        {t.note && <div>Ghi chú: {t.note}</div>}
+                      </div>
+                    ))}
+                    <div style={{ fontSize: 12, color: "var(--text-faint)", marginTop: 8 }}>Đã tích: bản gốc đã phát hành ✓ · sở hữu / ủy quyền ✓ · điều khoản + chính sách bản quyền + quy định AI ✓ · ngôn ngữ form: {p.lang || "vi"}</div>
+                    {r.status === "ticket" && <div style={{ marginTop: 8 }}>✅ Đã tạo {r.ticket_ids?.length || 0} ticket ({r.handled_by}). <Link href="/tickets/phai-sinh" style={{ color: "#ff9a4a" }}>Mở danh sách Phái sinh</Link></div>}
+                    {r.status === "rejected" && <div style={{ marginTop: 8 }}>⛔ Đã từ chối{r.reject_reason ? `: ${r.reject_reason}` : ""}</div>}
+                    <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                      {r.status === "new" && <button type="button" style={{ ...small, background: "#ff7a1a", color: "#fff", border: "none" }} disabled={busy} onClick={() => { if (confirm(`Tạo ${(p.tracks || []).length} ticket Phái sinh từ form này?`)) act({ action: "convert", id: r.id }, "Đã tạo ticket."); }}>Tạo ticket ({(p.tracks || []).length})</button>}
+                      {r.status === "new" && <button type="button" style={small} disabled={busy} onClick={() => { const why = prompt("Lý do từ chối (không bắt buộc):"); if (why !== null) act({ action: "reject", id: r.id, reason: why }, "Đã từ chối."); }}>Từ chối</button>}
+                      {r.status === "rejected" && <button type="button" style={small} disabled={busy} onClick={() => act({ action: "reopen", id: r.id }, "Đã mở lại.")}>Mở lại</button>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </AppShell>
+  );
+}

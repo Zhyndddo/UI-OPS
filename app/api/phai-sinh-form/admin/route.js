@@ -1,0 +1,80 @@
+// Round 753 — AR side of the public Phái sinh form (signed-in AR / admin / dev only).
+//   GET  ?list=new|ticket|rejected|all      -> submissions (newest first)
+//   POST { action: "convert", id }          -> one "Phái sinh" ticket per derivative version
+//   POST { action: "reject", id, reason } / { action: "reopen", id }
+import { NextResponse } from "next/server";
+import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
+
+export const maxDuration = 30;
+export const dynamic = "force-dynamic";
+const noStore = { "Cache-Control": "no-store" };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function caller(request) {
+  const p = await getCallerProfile(request);
+  if (!p) return null;
+  return p.role === "dev" || p.role === "admin" || p.role === "superadmin" || p.segment === "AR" ? p : null;
+}
+
+export async function GET(request) {
+  if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
+  if (!(await caller(request))) return NextResponse.json({ error: "Not authorized." }, { status: 403, headers: noStore });
+  const st = new URL(request.url).searchParams.get("list") || "new";
+  let q = supabaseAdmin.from("phai_sinh_submissions").select("*").order("created_at", { ascending: false }).limit(200);
+  if (["new", "ticket", "rejected"].includes(st)) q = q.eq("status", st);
+  const { data, error } = await q;
+  if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
+  const { count } = await supabaseAdmin.from("phai_sinh_submissions").select("id", { count: "exact", head: true }).eq("status", "new");
+  return NextResponse.json({ rows: data || [], newCount: count || 0 }, { headers: noStore });
+}
+
+export async function POST(request) {
+  if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
+  const me = await caller(request);
+  if (!me) return NextResponse.json({ error: "Not authorized." }, { status: 403, headers: noStore });
+  let body = {};
+  try { body = await request.json(); } catch (e) { body = {}; }
+  const id = String(body.id || "");
+  if (!UUID.test(id)) return NextResponse.json({ error: "Bad id." }, { status: 400, headers: noStore });
+  const { data: sub } = await supabaseAdmin.from("phai_sinh_submissions").select("*").eq("id", id).maybeSingle();
+  if (!sub) return NextResponse.json({ error: "Không tìm thấy form." }, { status: 404, headers: noStore });
+  const now = new Date().toISOString();
+
+  if (body.action === "reject") {
+    await supabaseAdmin.from("phai_sinh_submissions").update({ status: "rejected", reject_reason: String(body.reason || "").slice(0, 500) || null, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
+    return NextResponse.json({ ok: true }, { headers: noStore });
+  }
+  if (body.action === "reopen") {
+    await supabaseAdmin.from("phai_sinh_submissions").update({ status: "new", reject_reason: null }).eq("id", id).neq("status", "ticket");
+    return NextResponse.json({ ok: true }, { headers: noStore });
+  }
+  if (body.action !== "convert") return NextResponse.json({ error: "Unknown action." }, { status: 400, headers: noStore });
+  if (sub.status === "ticket") return NextResponse.json({ error: "Form này đã được tạo ticket rồi." }, { status: 400, headers: noStore });
+
+  const { data: tab } = await supabaseAdmin.from("ticket_tabs").select("id, default_status").eq("key", "phai_sinh").single();
+  if (!tab) return NextResponse.json({ error: "Không tìm thấy loại ticket Phái sinh." }, { status: 500, headers: noStore });
+  const p = sub.payload || {};
+  const ai = (t) => { const a = t.ai_tagging || {}; return a.level === "none" ? "Không dùng AI" : a.level === "some" ? "Có dùng AI: " + [a.parts?.song && "sáng tác", a.parts?.beat && "beat", a.parts?.vocal && "vocal"].filter(Boolean).join(", ") : ""; };
+  const rights = "Khai báo qua form công khai: người gửi xác nhận sở hữu / được ủy quyền hợp pháp các bản phái sinh; bản gốc (vocal người thật) đã phát hành.";
+  const ids = [...(sub.ticket_ids || [])];   // a half-finished earlier try is resumed, never duplicated
+  for (const t of (p.tracks || []).slice(ids.length)) {
+    const data = {
+      typeRequest: "Phái sinh", tenBai: t.ten_bai, relatedDid: p.original_did || "", artist: t.artist, label: p.label, composer: t.composer || "", producer: t.producer || "",
+      url: t.link_audio, tacQuyen: rights, releaseDate: t.release_date || "", releaseTime: "",
+      description: [`Version: ${t.version}`, `Bài gốc: ${p.original_artist} – ${p.original_title}${p.original_link ? " (" + p.original_link + ")" : ""}`, ai(t), t.link_artwork ? "Artwork: " + t.link_artwork : "", t.lyrics ? "Lyrics: " + t.lyrics.slice(0, 500) : "", t.note, p.note, `Form công khai #${id.slice(0, 8)} — ${p.sender_name} <${p.contact_email}>`].filter(Boolean).join("\n"),
+    };
+    if (t.lyricist) data.lyricist = t.lyricist;
+    if (t.mixer) data.mixer = t.mixer;
+    const { data: created, error } = await supabaseAdmin.from("tickets").insert({
+      tab_id: tab.id, data, deadline: t.release_date || null, status: tab.default_status, status_log: { [tab.default_status]: now },
+      requester_segment: null, requester_name: `${p.sender_name} (form công khai)`, requester_profile_id: null,
+    }).select("id").single();
+    if (error || !created) {
+      await supabaseAdmin.from("phai_sinh_submissions").update({ ticket_ids: ids }).eq("id", id);
+      return NextResponse.json({ error: `Đã tạo ${ids.length} ticket, lỗi ở bản "${t.ten_bai}": ${error?.message || "unknown"}. Bấm "Tạo ticket" lần nữa để làm tiếp phần còn lại.` }, { status: 500, headers: noStore });
+    }
+    ids.push(created.id);
+  }
+  await supabaseAdmin.from("phai_sinh_submissions").update({ status: "ticket", ticket_ids: ids, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
+  return NextResponse.json({ ok: true, ticket_ids: ids }, { headers: noStore });
+}
