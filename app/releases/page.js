@@ -501,7 +501,7 @@ export default function ReleasesDashboard() {
   const [arPicProfiles, setArPicProfiles] = useState([]);
   useEffect(() => {
     if (!supabase || !showArPicColumn) return;
-    supabase.from("profiles").select("id, name, email, segment, role").order("name").then(({ data }) => {
+    rosterQuery(supabase, "email").order("name").then(({ data }) => {   // Round 743 — rosterQuery also loads segment2 / segments_extra, so people on more than one team show up in the PIC list
       setArPicProfiles(filterProfilesByTeam(data || [], "AR"));
     });
   }, [showArPicColumn]);
