@@ -25,6 +25,7 @@ import { cmdRemind, cmdWatch, cmdCover, cmdQuiet, handleWatchCb } from "../../..
 import { addOwners } from "../../../lib/tgOwners";
 import { linkedProfile, startLink, confirmLink, unlink, myTasksHtml, wantsMyTasks, rememberUsername, pushTagDms, setTagAlerts } from "../../../lib/tgLink";
 import { commandAllowedHere, chatContext } from "../../../lib/tgPermissions";
+import { noRightsRows, noRightsHtml } from "../../../lib/tgNoRights";   // Round 751
 import { wantsUploadAsk, buildUploadAsk, handleUploadAsk, hasCandidates, askAllowedHere } from "../../../lib/tgUploadAsk";
 import { startNew, buildCreateAsk, handleCreateCb } from "../../../lib/tgCreateRelease";   // Round 710
 import { captureIntake, handleDecision, loadIntakes, renderIntakeBlock, cardButtons, renderCard, intakeCardsOn } from "../../../lib/tgIntake";
@@ -222,15 +223,20 @@ export async function POST(request) {
         await reply(token, m, await dmRecapHtml(supabaseAdmin, token, m.from.id, which, yesterday), true);
         return NextResponse.json({ ok: true });
       }
+      else if (cmd === "norights") { const lk = await linkedProfile(m.from.id); out = lk ? noRightsHtml(await noRightsRows(supabaseAdmin)) : esc(LINK_ASK); }   // Round 751
       else if (cmd === "misses") { const lk = await linkedProfile(m.from.id); out = lk ? await missesHtml(supabaseAdmin, lk.profile_id) : esc(LINK_ASK); }   // Round 661
     } catch (e) { out = "Lỗi: " + e.message; }
-    if (out) { await sendTelegramTo(m.chat.id, cmd === "mytasks" || cmd === "misses" ? out : esc(out)); return NextResponse.json({ ok: true }); }
+    if (out) { await sendTelegramTo(m.chat.id, cmd === "mytasks" || cmd === "misses" || cmd === "norights" ? out : esc(out)); return NextResponse.json({ ok: true }); }
   }
 
   // Round 610 — commands, internal group only (they show internal numbers)
   if (isCommand && (isInternal || isExtra) && supabaseAdmin) {
     const cmd = cmdMatch[1].toLowerCase();
     if (cmd === "help") { await reply(token, m, helpHtml(isExtra), true); return NextResponse.json({ ok: true }); }   // Round 643c — /help in a group
+    if (isAr && cmd === "norights") {   // Round 751 — AR group: products still missing a rights declaration
+      try { await reply(token, m, noRightsHtml(await noRightsRows(supabaseAdmin)), true); } catch (e) { console.error("[friday /norights]", e.message); await reply(token, m, "Mình gặp lỗi khi lấy danh sách, bạn thử lại sau ít phút nhé.", false); }
+      return NextResponse.json({ ok: true });
+    }
     if (isAr && cmd === "recap") {   // Round 662 — AR group: recap of THIS group only
       const argTxt = text.slice(cmdMatch[0].length);
       if (/\b(dm|riêng|rieng|private|inbox)\b/i.test(argTxt) && m.from?.id) {   // Round 740 — "/recap dm": send it to the asker's DM, not the group
