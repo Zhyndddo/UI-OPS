@@ -2,7 +2,7 @@
 // dev or an OPS-team member (the people who can see that tab).
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../lib/supabaseAdmin";
-import { runKworbVnRefresh } from "../../../lib/kworbVn";
+import { runKworbVnRefresh, logKworbRun } from "../../../lib/kworbVn";
 import { isOpsTeam } from "../../../lib/teamTypes";
 
 export const maxDuration = 60;
@@ -15,8 +15,11 @@ export async function POST(request) {
   let dry = false;
   try { dry = !!(await request.json())?.dry; } catch {}   // "Test parse" sends {dry:true}: read + classify only, nothing saved
   try {
-    return NextResponse.json(await runKworbVnRefresh(supabaseAdmin, { dry }));
+    const res = await runKworbVnRefresh(supabaseAdmin, { dry });
+    if (!dry) await logKworbRun(supabaseAdmin, "manual", res, null);
+    return NextResponse.json(res);
   } catch (err) {
+    if (!dry) await logKworbRun(supabaseAdmin, "manual", null, err.message);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }

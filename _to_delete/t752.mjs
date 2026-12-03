@@ -1,0 +1,11 @@
+import { createRequire } from "module";
+import { patchDateCells } from "./xlsxDates.mjs";
+const require = createRequire(import.meta.url);
+const XLSX = require("xlsx");
+const ws = XLSX.utils.aoa_to_sheet([["Ngay","Ten"],[new Date(Date.UTC(2025,5,2)),"a"],["3/4/25","b"],[new Date(Date.UTC(2025,11,25)),"c"]], { cellDates: true });
+ws["A2"].z = "d/m/yy"; ws["A4"].z = "dd/mm/yyyy";
+const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "S");
+const w = XLSX.read(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }), { type: "buffer", cellNF: true });
+const rows = XLSX.utils.sheet_to_json(w.Sheets.S, { header: 1, raw: false, defval: "" });
+console.log("before", JSON.stringify(rows));
+console.log("after ", JSON.stringify(patchDateCells(XLSX, w.Sheets.S, rows)));

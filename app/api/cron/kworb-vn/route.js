@@ -2,7 +2,7 @@
 // ours or suspicious. See lib/kworbVn.js. Same CRON_SECRET convention as the other cron routes.
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
-import { runKworbVnRefresh } from "../../../../lib/kworbVn";
+import { runKworbVnRefresh, logKworbRun } from "../../../../lib/kworbVn";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -15,8 +15,11 @@ export async function GET(request) {
   }
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured (missing SUPABASE_SERVICE_ROLE_KEY)." }, { status: 500 });
   try {
-    return NextResponse.json(await runKworbVnRefresh(supabaseAdmin));
+    const res = await runKworbVnRefresh(supabaseAdmin);
+    await logKworbRun(supabaseAdmin, "cron", res, null);
+    return NextResponse.json(res);
   } catch (err) {
+    await logKworbRun(supabaseAdmin, "cron", null, err.message);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
