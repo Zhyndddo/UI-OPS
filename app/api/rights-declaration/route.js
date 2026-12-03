@@ -199,6 +199,8 @@ async function otpStep(request, body, ip) {
     country: t(h("x-vercel-ip-country"), 8), region: t(h("x-vercel-ip-country-region"), 20), city: t(dec(h("x-vercel-ip-city")), 60),
     lat: t(h("x-vercel-ip-latitude"), 12), lon: t(h("x-vercel-ip-longitude"), 12),
     client: { tz: t(cl.tz, 60), lang: t(cl.lang, 20), screen: t(cl.screen, 20), platform: t(cl.platform, 40) },
+    // Round 746 — every tick the artist confirmed, with the time and the form language (stored in verify_audit, inside the signed record)
+    agreements: (() => { const a = body.agreements && typeof body.agreements === "object" ? body.agreements : {}; return { consent: true, truth: a.truth === true, terms: a.terms === true, ai_policy: a.ai_policy === true, form_lang: t(a.lang, 4), at: now }; })(),
   };
   return NextResponse.json({ ok: true, audit, auditToken: sign({ ...audit, x: Date.now() + 30 * 60 * 1000 }, "audit") }, { headers: noStore });
 }
@@ -440,6 +442,7 @@ export async function POST(request) {
       id, title: d.song_title, performer: d.performer, composer: d.composer, type: info?.release_type || rel?.single_album_ep || "", releaseDate: info?.release_date || rel?.release_date || "",
       label: info?.label || "", sender: d.signer_name, role: d.signer_role || "", email: d.contact_email || "", owned: logRightsText(d.owned), licensed: logRightsText(d.licensed, d.licensed_until), proof: d.proof || "", replaced: replaced ? "có" : "",
       pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "", did: rel?.did || "",
+      agreed: (() => { const a = au?.agreements; if (!a) return ""; const y = (v) => (v ? "có" : "KHÔNG"); return `thiết bị: ${y(a.consent)}; cam kết: ${y(a.truth)}; điều khoản: ${y(a.terms)}; quy định AI: ${y(a.ai_policy)}${a.form_lang ? " | " + a.form_lang : ""}`; })(),
     });
   } catch (e) { console.error("[rights-declaration] notice failed:", e.message); }
   return NextResponse.json({ ok: true, pdfSaved: !!pdfUrl, emailed, signRequested: sign.status === "sent", signTest: sign.test, holderMailed, replaced: !!replaced }, { headers: noStore });

@@ -481,7 +481,7 @@ function showEventSheetUrl() { Logger.log(evSheet_().getParent().getUrl()); }
 
 // ---- Round 727: rights-declaration log (one Google Sheet in the Drive root folder, one row per form submission) ----
 const DECL_LOG_NAME = 'Khai bao ban quyen - Log';
-const DECL_HEAD = ['Thoi gian (VN)', 'San pham', 'Nghe si', 'Sang tac', 'Loai hinh', 'Ngay phat hanh', 'Label', 'Nguoi gui', 'Chuc vu', 'Email', 'So huu', 'Cap phep', 'Thay the khai bao cu', 'PDF ban quyen', 'PDF thong tin', 'Thu muc san pham', 'Ma khai bao', 'DID', 'Minh chung'];
+const DECL_HEAD = ['Thoi gian (VN)', 'San pham', 'Nghe si', 'Sang tac', 'Loai hinh', 'Ngay phat hanh', 'Label', 'Nguoi gui', 'Chuc vu', 'Email', 'So huu', 'Cap phep', 'Thay the khai bao cu', 'PDF ban quyen', 'PDF thong tin', 'Thu muc san pham', 'Ma khai bao', 'DID', 'Minh chung', 'Dong y'];
 function declLogSheet_() {
   const props = PropertiesService.getScriptProperties();
   const id = props.getProperty('DECL_LOG_ID');
@@ -492,7 +492,7 @@ function declLogSheet_() {
         const f = DriveApp.getFileById(id), ps = f.getParents();
         let inRoot = false; while (ps.hasNext()) { if (ps.next().getId() === RELEASE_ROOT_ID) inRoot = true; }
         if (!inRoot) f.moveTo(DriveApp.getFolderById(RELEASE_ROOT_ID));
-        if (String(sh0.getRange(1, 19).getValue()) !== 'Minh chung') sh0.getRange(1, 1, 1, DECL_HEAD.length).setValues([DECL_HEAD]).setFontWeight('bold');
+        if (String(sh0.getRange(1, DECL_HEAD.length).getValue()) !== 'Dong y') sh0.getRange(1, 1, 1, DECL_HEAD.length).setValues([DECL_HEAD]).setFontWeight('bold');
       } catch (e2) { /* keep logging even if the move is refused */ }
       return sh0;
     } catch (err) { /* deleted: make a new one */ }
@@ -512,7 +512,7 @@ function declLogRow_(d) {
   try {
     const sh = declLogSheet_();
     const r = d.row || {};
-    sh.appendRow([nowVn_(), safeCell_(r.title), safeCell_(r.performer), safeCell_(r.composer), safeCell_(r.type), safeCell_(r.releaseDate), safeCell_(r.label), safeCell_(r.sender), safeCell_(r.role), safeCell_(r.email), safeCell_(r.owned), safeCell_(r.licensed), safeCell_(r.replaced), String(r.pdfUrl || ''), String(r.infoPdfUrl || ''), String(r.folderUrl || ''), safeCell_(r.id), safeCell_(r.did), String(r.proof || '').slice(0, 1500)]);
+    sh.appendRow([nowVn_(), safeCell_(r.title), safeCell_(r.performer), safeCell_(r.composer), safeCell_(r.type), safeCell_(r.releaseDate), safeCell_(r.label), safeCell_(r.sender), safeCell_(r.role), safeCell_(r.email), safeCell_(r.owned), safeCell_(r.licensed), safeCell_(r.replaced), String(r.pdfUrl || ''), String(r.infoPdfUrl || ''), String(r.folderUrl || ''), safeCell_(r.id), safeCell_(r.did), String(r.proof || '').slice(0, 1500), safeCell_(r.agreed)]);
     return { ok: true, sheetUrl: sh.getParent().getUrl() };
   } finally { lock.releaseLock(); }
 }
