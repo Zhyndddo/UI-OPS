@@ -81,6 +81,16 @@ export default function PhaiSinhInboxPage() {
                     )}
                     <div><b>Người gửi:</b> {r.sender_name}{r.sender_role ? ` (${r.sender_role})` : ""} · <a href={`mailto:${r.contact_email}`}>{r.contact_email}</a></div>
                     <div><b>Bài gốc:</b> {p.release_id && <span title="Form mở từ link gắn với sản phẩm trong app — bài gốc lấy từ dữ liệu của VIEENT">🔒 </span>}{r.original_artist} – {r.original_title}{p.original_did ? ` · DID ${p.original_did}` : ""}{p.original_link ? <> · <a href={p.original_link} target="_blank" rel="noreferrer">link</a></> : null}</div>
+                    {p._pull?.items?.length > 0 && (() => {
+                      const c = { done: 0, pending: 0, failed: 0, manual: 0 }; p._pull.items.forEach((x) => { c[x.status] = (c[x.status] || 0) + 1; });
+                      const bad = p._pull.items.filter((x) => x.status === "failed" || x.status === "manual");
+                      return (
+                        <div><b>📥 File từ link:</b> {c.done} đã kéo về Drive · {c.pending} đang chờ · <span style={{ color: c.failed ? "#c62828" : undefined }}>{c.failed} lỗi</span> · {c.manual} cần lấy tay (không phải link Drive)
+                          {c.pending > 0 && <button type="button" style={{ ...small, marginLeft: 8, padding: "3px 10px" }} disabled={busy} onClick={() => act({ action: "pull", id: r.id }, "Đã chạy kéo file.")}>Kéo ngay</button>}
+                          {bad.length > 0 && <details><summary style={{ cursor: "pointer" }}>Xem {bad.length} link cần xử lý</summary>{bad.map((x, i) => <div key={i} style={{ fontSize: 12.5 }}>{x.status === "failed" ? "❌" : "✋"} <a href={x.url} target="_blank" rel="noreferrer">{x.url.slice(0, 80)}</a>{x.error ? ` — ${x.error}` : ""}</div>)}</details>}
+                        </div>
+                      );
+                    })()}
                     {p._drive && <div><b>Thư mục Drive:</b> <a href={p._drive} target="_blank" rel="noreferrer">mở thư mục file đã tải lên</a></div>}
                     {rightsUsed(p.rights) && <div><b>Tác quyền (chung):</b> {rtLine(p.rights)}{p.rights.proof ? <> · minh chứng: {p.rights.proof}</> : null}{p.rights.proof_image ? <> · <a href={p.rights.proof_image} target="_blank" rel="noreferrer">ảnh minh chứng</a></> : null}</div>}
                     {(p.original_composer || p.original_lyricist || p.original_producer || p.original_mixer) && <div><b>Người thực hiện bài gốc:</b> Composer {p.original_composer || "—"} · Lyricist {p.original_lyricist || "—"} · Producer {p.original_producer || "—"} · Mixer {p.original_mixer || "—"}</div>}

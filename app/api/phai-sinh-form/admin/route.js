@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
 import { effOriginal } from "../../../../lib/phaiSinhForm";
 import { tacQuyenText } from "../../../../lib/phaiSinhRights";
+import { runPull } from "../../../../lib/phaiSinhPull";
 import { findPhaiSinhDuplicates, refCode, sendPhaiSinhRejectEmail, notifyArGroup, eh } from "../../../../lib/phaiSinhNotify";
 
 export const maxDuration = 30;
@@ -45,6 +46,10 @@ export async function POST(request) {
   if (!sub) return NextResponse.json({ error: "Không tìm thấy form." }, { status: 404, headers: noStore });
   const now = new Date().toISOString();
 
+  if (body.action === "pull") {   // Round 764 — copy this form's Drive links into its folder now (the cron does the same every 2 minutes)
+    const r = await runPull(supabaseAdmin, sub, 40000);
+    return NextResponse.json(r.ok ? { ok: true, summary: r.summary } : { error: r.error || "Không kéo được file." }, { status: r.ok ? 200 : 502, headers: noStore });
+  }
   if (body.action === "reject") {
     const reason = String(body.reason || "").slice(0, 500);
     await supabaseAdmin.from("phai_sinh_submissions").update({ status: "rejected", reject_reason: reason || null, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
