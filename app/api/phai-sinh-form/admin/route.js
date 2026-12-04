@@ -4,6 +4,7 @@
 //   POST { action: "reject", id, reason } / { action: "reopen", id }
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
+import { findPhaiSinhDuplicates, refCode } from "../../../../lib/phaiSinhNotify";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -25,7 +26,9 @@ export async function GET(request) {
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
   const { count } = await supabaseAdmin.from("phai_sinh_submissions").select("id", { count: "exact", head: true }).eq("status", "new");
-  return NextResponse.json({ rows: data || [], newCount: count || 0 }, { headers: noStore });
+  // Round 754 — for forms still waiting: earlier forms for the same original song (and which derivative titles repeat)
+  const rows = await Promise.all((data || []).map(async (r) => ({ ...r, code: refCode(r.id), dups: r.status === "new" ? await findPhaiSinhDuplicates(supabaseAdmin, r.payload || {}, r.id) : [] })));
+  return NextResponse.json({ rows, newCount: count || 0 }, { headers: noStore });
 }
 
 export async function POST(request) {
@@ -51,6 +54,10 @@ export async function POST(request) {
   if (body.action !== "convert") return NextResponse.json({ error: "Unknown action." }, { status: 400, headers: noStore });
   if (sub.status === "ticket") return NextResponse.json({ error: "Form này đã được tạo ticket rồi." }, { status: 400, headers: noStore });
 
+  if (!body.force && !(sub.ticket_ids || []).length) {   // Round 754 — same original already turned into tickets: ask AR to confirm
+    const done = (await findPhaiSinhDuplicates(supabaseAdmin, sub.payload || {}, id)).filter((x) => x.status === "ticket");
+    if (done.length) return NextResponse.json({ error: `Bài gốc này đã được tạo ticket từ ${done.length} form trước${done.some((x) => x.same_tracks.length) ? " (có bản phái sinh trùng tên: " + [...new Set(done.flatMap((x) => x.same_tracks))].slice(0, 4).join(", ") + ")" : ""}. Bấm "Tạo ticket" lần nữa và chọn tiếp tục nếu vẫn muốn tạo.`, duplicate: true }, { status: 409, headers: noStore });
+  }
   const { data: tab } = await supabaseAdmin.from("ticket_tabs").select("id, default_status").eq("key", "phai_sinh").single();
   if (!tab) return NextResponse.json({ error: "Không tìm thấy loại ticket Phái sinh." }, { status: 500, headers: noStore });
   const p = sub.payload || {};

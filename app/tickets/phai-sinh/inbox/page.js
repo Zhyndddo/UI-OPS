@@ -22,7 +22,7 @@ export default function PhaiSinhInboxPage() {
     const { data } = await supabase.auth.getSession();
     const r = await fetch("/api/phai-sinh-form/admin" + (qs || ""), { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${data?.session?.access_token || ""}` }, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+    if (!r.ok) { const e = new Error(j.error || `Lỗi ${r.status}`); e.duplicate = !!j.duplicate; throw e; }
     return j;
   }, []);
   const load = useCallback(async () => {
@@ -32,7 +32,12 @@ export default function PhaiSinhInboxPage() {
 
   async function act(body, ok) {
     setBusy(true); setErr(""); setMsg("");
-    try { await call("POST", body); setMsg(ok); await load(); } catch (e) { setErr(e.message); await load(); }
+    try { await call("POST", body); setMsg(ok); await load(); }
+    catch (e) {
+      // Round 754 — the same original song already has tickets: AR can still go on after reading the warning
+      if (e.duplicate && !body.force && confirm(e.message + "\n\nVẫn tạo ticket?")) { try { await call("POST", { ...body, force: true }); setMsg(ok); } catch (e2) { setErr(e2.message); } await load(); }
+      else { setErr(e.message); await load(); }
+    }
     setBusy(false);
   }
   const chip = (on) => ({ padding: "6px 12px", borderRadius: 999, border: "1px solid " + (on ? "#ff7a1a" : "var(--border)"), background: on ? "rgba(255,122,26,.15)" : "transparent", color: "inherit", fontWeight: on ? 800 : 600, fontSize: 13, cursor: "pointer" });
@@ -59,13 +64,19 @@ export default function PhaiSinhInboxPage() {
               <div key={r.id} style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 12, marginBottom: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", cursor: "pointer" }} onClick={() => setOpen(isOpen ? null : r.id)}>
                   <div>
-                    <b>{r.original_artist} – {r.original_title}</b>
+                    <b>{r.original_artist} – {r.original_title}</b>{r.dups?.length > 0 && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 800, color: "#e65100", border: "1px solid #e65100", borderRadius: 999, padding: "1px 8px" }}>⚠️ Trùng bài gốc ({r.dups.length})</span>}
                     <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>{(p.tracks || []).length} bản phái sinh · {r.label} · {r.sender_name} · {fmt(r.created_at)}</div>
                   </div>
                   <span style={{ fontSize: 12 }}>{isOpen ? "▲" : "▼"}</span>
                 </div>
                 {isOpen && (
                   <div style={{ marginTop: 10, fontSize: 13.5, lineHeight: 1.55 }}>
+                    {r.code && <div><b>Mã:</b> {r.code}</div>}
+                    {r.dups?.length > 0 && (
+                      <div style={{ background: "rgba(230,81,0,.10)", border: "1px solid #e65100", borderRadius: 8, padding: "6px 10px", margin: "6px 0" }}>
+                        ⚠️ Bài gốc này đã có form trước: {r.dups.map((x) => `${x.sender_name} · ${x.label} · ${fmt(x.created_at)} · ${x.status === "ticket" ? "đã tạo ticket" : "đang chờ"}${x.same_tracks.length ? " · TRÙNG: " + x.same_tracks.join(", ") : ""}`).join(" | ")}
+                      </div>
+                    )}
                     <div><b>Người gửi:</b> {r.sender_name}{r.sender_role ? ` (${r.sender_role})` : ""} · <a href={`mailto:${r.contact_email}`}>{r.contact_email}</a></div>
                     <div><b>Bài gốc:</b> {r.original_artist} – {r.original_title}{p.original_did ? ` · DID ${p.original_did}` : ""}{p.original_link ? <> · <a href={p.original_link} target="_blank" rel="noreferrer">link</a></> : null}</div>
                     {p.note && <div><b>Ghi chú:</b> {p.note}</div>}
