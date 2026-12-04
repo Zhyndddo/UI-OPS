@@ -66,7 +66,7 @@ export default function PhaiSinhInboxPage() {
               <div key={r.id} style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 12, marginBottom: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", cursor: "pointer" }} onClick={() => setOpen(isOpen ? null : r.id)}>
                   <div>
-                    <b>{r.original_artist} – {r.original_title}</b>{r.dups?.length > 0 && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 800, color: "#e65100", border: "1px solid #e65100", borderRadius: 999, padding: "1px 8px" }}>⚠️ Trùng bài gốc ({r.dups.length})</span>}
+                    <b>{p.batch_type && p.batch_type !== "song" ? `Lô ${p.batch_type === "chuyen_net" ? "CHUYỂN NET" : "KHO NHẠC"} · ${new Set((p.tracks || []).map((t) => `${t.orig_artist}|${t.orig_title}`)).size} bài gốc` : `${r.original_artist} – ${r.original_title}`}</b>{r.dups?.length > 0 && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 800, color: "#e65100", border: "1px solid #e65100", borderRadius: 999, padding: "1px 8px" }}>⚠️ Trùng bài gốc ({r.dups.length})</span>}
                     <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>{(p.tracks || []).length} bản phái sinh · {r.label}{p._label_match ? " ✓" : ""} · {r.sender_name} · {fmt(r.created_at)}</div>
                   </div>
                   <span style={{ fontSize: 12 }}>{isOpen ? "▲" : "▼"}</span>
@@ -87,7 +87,7 @@ export default function PhaiSinhInboxPage() {
                     {p.note && <div><b>Ghi chú:</b> {p.note}</div>}
                     {(p.tracks || []).map((t, i) => (
                       <div key={i} style={{ borderTop: "1px solid var(--border)", marginTop: 8, paddingTop: 8 }}>
-                        <b>{i + 1}. {t.ten_bai}</b> — {t.version} · {t.artist}{t.featuring ? ` ft. ${t.featuring}` : ""}{t.release_time ? ` · ${t.release_time}` : ""}{t.own_original && <span style={{ marginLeft: 6, fontSize: 12, color: "#e65100" }}>(bài gốc khác: {t.orig_artist} – {t.orig_title}{t.orig_did ? ` · DID ${t.orig_did}` : ""}{t.orig_link ? <> · <a href={t.orig_link} target="_blank" rel="noreferrer">link</a></> : null})</span>}{t.release_date ? ` · phát hành ${t.release_date.split("-").reverse().join("/")}` : ""}
+                        <b>{i + 1}. {t.ten_bai}</b> — {t.version} · {t.artist}{t.featuring ? ` ft. ${t.featuring}` : ""}{t.release_time ? ` · ${t.release_time}` : ""}{t.own_original && <span style={{ marginLeft: 6, fontSize: 12, color: "#e65100" }}>(bài gốc khác: {t.orig_artist} – {t.orig_title}{t.orig_did ? ` · DID ${t.orig_did}` : ""}{t.orig_upc ? ` · UPC ${t.orig_upc}` : ""}{t.orig_isrc ? ` · ISRC ${t.orig_isrc}` : ""}{t.orig_link ? <> · <a href={t.orig_link} target="_blank" rel="noreferrer">link</a></> : null})</span>}{t.release_date ? ` · phát hành ${t.release_date.split("-").reverse().join("/")}` : ""}
                         <div>Composer: {t.composer || "—"} · Lyricist: {t.lyricist || "—"} · Producer: {t.producer || "—"} · Mixer: {t.mixer || "—"}{t.genre ? ` · ${t.genre}` : ""}</div>
                         <div>AI: {aiText(t.ai_tagging)} · <a href={t.link_audio} target="_blank" rel="noreferrer">audio</a>{t.link_artwork ? <> · <a href={t.link_artwork} target="_blank" rel="noreferrer">artwork</a></> : null}</div>
                         {t.lyrics && <div style={{ whiteSpace: "pre-wrap", color: "var(--text-faint)" }}>Lyrics: {t.lyrics.length > 200 ? t.lyrics.slice(0, 200) + "…" : t.lyrics}</div>}

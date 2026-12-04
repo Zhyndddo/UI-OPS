@@ -54,7 +54,7 @@ export async function POST(request) {
       const chat = arChatIds()[0];
       if (chat) {
         const lines = d.tracks.slice(0, 8).map((t) => `• ${esc(t.ten_bai)} (${esc(t.version)})`);
-        await sendTelegramTo(chat, `<b>🎶 Form Phái sinh mới</b> · ${code}\n${esc(d.sender_name)} · ${esc(d.label)}\nBài gốc: ${esc(d.original_artist)} – ${esc(d.original_title)}\n${d.tracks.length} bản phái sinh:\n${lines.join("\n")}${d.tracks.length > 8 ? `\n…và ${d.tracks.length - 8} bản nữa` : ""}${dupLine}${folderUrl ? `\n📁 <a href="${esc(folderUrl)}">Thư mục Drive</a>` : ""}\nMở: Tickets → Phái sinh → Hộp thư form.`);
+        await sendTelegramTo(chat, `<b>🎶 Form Phái sinh mới</b> · ${code}\n${esc(d.sender_name)} · ${esc(d.label)}\n${d.batch_type && d.batch_type !== "song" ? `Lô ${d.batch_type === "chuyen_net" ? "CHUYỂN NET" : "KHO NHẠC"}: ${new Set(d.tracks.map((t) => t.orig_artist + "|" + t.orig_title)).size} bài gốc` : `Bài gốc: ${esc(d.original_artist)} – ${esc(d.original_title)}`}\n${d.tracks.length} bản phái sinh:\n${lines.join("\n")}${d.tracks.length > 8 ? `\n…và ${d.tracks.length - 8} bản nữa` : ""}${dupLine}${folderUrl ? `\n📁 <a href="${esc(folderUrl)}">Thư mục Drive</a>` : ""}\nMở: Tickets → Phái sinh → Hộp thư form.`);
       }
     } catch (e) { console.error("phai-sinh-form notice failed:", e.message); }
   };
