@@ -14,6 +14,14 @@ export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Round 765 — per-version state of a batch: payload._rows = { "<index>": { st: "ticket"|"rejected", reason, ticket_id } } (forms converted before this round: the first N versions have tickets)
+function rowStateOf(sub) {
+  const p = sub.payload || {};
+  if (p._rows) return { ...p._rows };
+  const st = {}; (sub.ticket_ids || []).forEach((tid, i) => { st[i] = { st: "ticket", ticket_id: tid }; });
+  return st;
+}
+
 async function caller(request) {
   const p = await getCallerProfile(request);
   if (!p) return null;
@@ -50,6 +58,23 @@ export async function POST(request) {
     const r = await runPull(supabaseAdmin, sub, 40000);
     return NextResponse.json(r.ok ? { ok: true, summary: r.summary } : { error: r.error || "Không kéo được file." }, { status: r.ok ? 200 : 502, headers: noStore });
   }
+  if (body.action === "reject" && Array.isArray(body.rows) && body.rows.length) {   // Round 765 — reject only some versions: ONE email lists them with a reason each, the rest count as accepted
+    const p = sub.payload || {}, tracks = p.tracks || [], state = rowStateOf(sub), rej = [];
+    for (const r of body.rows) {
+      const i = Number(r?.i);
+      if (!Number.isInteger(i) || i < 0 || i >= tracks.length || state[i]) continue;
+      const reason = String(r.reason || "").slice(0, 300);
+      state[i] = { st: "rejected", reason };
+      rej.push({ i, title: tracks[i].ten_bai, version: tracks[i].version, reason });
+    }
+    if (!rej.length) return NextResponse.json({ error: "Không có bản nào để từ chối (đã xử lý rồi?)." }, { status: 400, headers: noStore });
+    const left = tracks.some((_, i) => !state[i]);
+    const anyTicket = Object.values(state).some((x) => x.st === "ticket");
+    await supabaseAdmin.from("phai_sinh_submissions").update({ payload: { ...p, _rows: state }, status: left ? "new" : anyTicket ? "ticket" : "rejected", ...(!left && !anyTicket ? { reject_reason: String(body.reason || "").slice(0, 500) || null } : {}), handled_by: me.name || me.email, handled_at: now }).eq("id", id);
+    const emailed = body.notify === false ? false : await sendPhaiSinhRejectEmail(sub, String(body.reason || ""), rej, tracks.length - rej.length);
+    await notifyArGroup(`<b>⛔ Form Phái sinh: từ chối ${rej.length}/${tracks.length} bản</b> · ${refCode(id)}\n${eh(sub.original_artist)} – ${eh(sub.original_title)} (${eh(sub.sender_name)} · ${eh(sub.label)})\nBởi ${eh(me.name || me.email)}\n${rej.slice(0, 10).map((x) => `• ${eh(x.title)}${x.reason ? " — " + eh(x.reason) : ""}`).join("\n")}${rej.length > 10 ? `\n…và ${rej.length - 10} bản nữa` : ""}`);
+    return NextResponse.json({ ok: true, emailed, left }, { headers: noStore });
+  }
   if (body.action === "reject") {
     const reason = String(body.reason || "").slice(0, 500);
     await supabaseAdmin.from("phai_sinh_submissions").update({ status: "rejected", reject_reason: reason || null, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
@@ -59,7 +84,8 @@ export async function POST(request) {
     return NextResponse.json({ ok: true, emailed }, { headers: noStore });
   }
   if (body.action === "reopen") {
-    await supabaseAdmin.from("phai_sinh_submissions").update({ status: "new", reject_reason: null }).eq("id", id).neq("status", "ticket");
+    const st = rowStateOf(sub); Object.keys(st).forEach((k) => { if (st[k].st === "rejected") delete st[k]; });
+    await supabaseAdmin.from("phai_sinh_submissions").update({ status: "new", reject_reason: null, payload: { ...(sub.payload || {}), _rows: st } }).eq("id", id).neq("status", "ticket");
     return NextResponse.json({ ok: true }, { headers: noStore });
   }
   if (body.action !== "convert") return NextResponse.json({ error: "Unknown action." }, { status: 400, headers: noStore });
@@ -74,7 +100,13 @@ export async function POST(request) {
   const p = sub.payload || {};
   const ai = (t) => { const a = t.ai_tagging || {}; return a.level === "none" ? "Không dùng AI" : a.level === "some" ? "Có dùng AI: " + [a.parts?.song && "sáng tác", a.parts?.beat && "beat", a.parts?.vocal && "vocal"].filter(Boolean).join(", ") : ""; };
   const ids = [...(sub.ticket_ids || [])];   // a half-finished earlier try is resumed, never duplicated
-  for (const t of (p.tracks || []).slice(ids.length)) {
+  const state = rowStateOf(sub), all = p.tracks || [];
+  const wanted = Array.isArray(body.rows) && body.rows.length ? [...new Set(body.rows.map(Number))].filter((i) => Number.isInteger(i) && i >= 0 && i < all.length) : all.map((_, i) => i);   // Round 765 — AR can pick which versions become tickets
+  const todo = wanted.filter((i) => !state[i]);
+  if (!todo.length) return NextResponse.json({ error: "Không còn bản nào để tạo ticket (đã tạo hoặc đã từ chối)." }, { status: 400, headers: noStore });
+  const persist = (extra) => supabaseAdmin.from("phai_sinh_submissions").update({ ticket_ids: ids, payload: { ...p, _rows: state }, ...extra }).eq("id", id);
+  for (const ti of todo) {
+    const t = all[ti];
     const o = effOriginal(p, t);   // Round 760 — this version's own original when it has one
     const data = {
       typeRequest: "Phái sinh", tenBai: t.ten_bai, relatedDid: o.did || "", artist: t.artist, label: p.label, composer: t.composer || "", producer: t.producer || "",
@@ -89,12 +121,13 @@ export async function POST(request) {
       requester_segment: null, requester_name: `${p.sender_name} (form công khai)`, requester_profile_id: null,
     }).select("id").single();
     if (error || !created) {
-      await supabaseAdmin.from("phai_sinh_submissions").update({ ticket_ids: ids }).eq("id", id);
+      await persist({});
       return NextResponse.json({ error: `Đã tạo ${ids.length} ticket, lỗi ở bản "${t.ten_bai}": ${error?.message || "unknown"}. Bấm "Tạo ticket" lần nữa để làm tiếp phần còn lại.` }, { status: 500, headers: noStore });
     }
-    ids.push(created.id);
+    ids.push(created.id); state[ti] = { st: "ticket", ticket_id: created.id };
   }
-  await supabaseAdmin.from("phai_sinh_submissions").update({ status: "ticket", ticket_ids: ids, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
-  await notifyArGroup(`<b>✅ Form Phái sinh đã tạo ticket</b> · ${refCode(id)}\n${eh(p.original_artist)} – ${eh(p.original_title)} (${eh(p.sender_name)} · ${eh(p.label)})\n${ids.length} ticket Phái sinh · bởi ${eh(me.name || me.email)}`);
-  return NextResponse.json({ ok: true, ticket_ids: ids }, { headers: noStore });
+  const left = all.filter((_, i) => !state[i]).length;
+  await persist({ status: left ? "new" : "ticket", handled_by: me.name || me.email, handled_at: now });
+  await notifyArGroup(`<b>✅ Form Phái sinh đã tạo ticket</b> · ${refCode(id)}\n${eh(p.original_artist)} – ${eh(p.original_title)} (${eh(p.sender_name)} · ${eh(p.label)})\n${todo.length} ticket Phái sinh · bởi ${eh(me.name || me.email)}${left ? `\nCòn ${left} bản chưa xử lý` : ""}`);
+  return NextResponse.json({ ok: true, ticket_ids: ids, left }, { headers: noStore });
 }

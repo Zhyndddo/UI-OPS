@@ -37,10 +37,16 @@ export async function POST(request) {
   const dups = await findPhaiSinhDuplicates(supabaseAdmin, d, null);   // Round 754 — only warns AR, never blocks the sender
   let labelMatch = false;
   try { labelMatch = (await matchLabelNames(supabaseAdmin, d.label)).length > 0; } catch (e) { /* informational only */ }
+  let parent = null;   // Round 765 — an earlier form of the same label + same e-mail: this one is added to its batch
+  if (d.parent) {
+    const { data: prev } = await supabaseAdmin.from("phai_sinh_submissions").select("id, label, contact_email").ilike("contact_email", d.contact_email.replace(/[%_]/g, "")).order("created_at", { ascending: false }).limit(60);
+    const hit = (prev || []).find((r) => refCode(r.id) === d.parent && String(r.label || "").trim().toLowerCase() === d.label.toLowerCase() && String(r.contact_email || "").toLowerCase() === d.contact_email);
+    if (hit) parent = { id: hit.id, code: d.parent };
+  }
   const pull = buildPullPlan(d);   // Round 764 — Drive links to copy into the form folder later (cron)
   const { data, error } = await supabaseAdmin.from("phai_sinh_submissions").insert({
     sender_name: d.sender_name, sender_role: d.sender_role || null, contact_email: d.contact_email, label: d.label,
-    original_title: d.original_title, original_artist: d.original_artist, payload: { ...d, _key: songKey(d.original_title, d.original_artist), _keys: allSongKeys(d), _label_match: labelMatch, ...(pull ? { _pull: pull } : {}) },
+    original_title: d.original_title, original_artist: d.original_artist, payload: { ...d, _key: songKey(d.original_title, d.original_artist), _keys: allSongKeys(d), _label_match: labelMatch, ...(pull ? { _pull: pull } : {}), ...(parent ? { _parent: parent } : {}) },
   }).select("id").single();
   if (error || !data) {
     console.error("phai-sinh-form insert failed:", error?.message);
@@ -49,14 +55,14 @@ export async function POST(request) {
   }
   const code = refCode(data.id);
   const folderUrl = await keepPhaiSinhFiles(d, data.id);   // uploaded files -> permanent folder (best effort)
-  if (folderUrl) await supabaseAdmin.from("phai_sinh_submissions").update({ payload: { ...d, _key: songKey(d.original_title, d.original_artist), _keys: allSongKeys(d), _label_match: labelMatch, _drive: folderUrl, ...(pull ? { _pull: pull } : {}) } }).eq("id", data.id);
+  if (folderUrl) await supabaseAdmin.from("phai_sinh_submissions").update({ payload: { ...d, _key: songKey(d.original_title, d.original_artist), _keys: allSongKeys(d), _label_match: labelMatch, _drive: folderUrl, ...(pull ? { _pull: pull } : {}), ...(parent ? { _parent: parent } : {}) } }).eq("id", data.id);
   const dupLine = dups.length ? `\n⚠️ Bài gốc này đã có ${dups.length} form trước (${dups.map((x) => (x.status === "ticket" ? "đã tạo ticket" : "đang chờ")).join(", ")})${dups.some((x) => x.same_tracks.length) ? " — TRÙNG cả tên bản phái sinh: " + esc([...new Set(dups.flatMap((x) => x.same_tracks))].slice(0, 5).join(", ")) : ""}.` : "";
   const notice = async () => {   // AR notice (never blocks the submission)
     try {
       const chat = arChatIds()[0];
       if (chat) {
         const lines = d.tracks.slice(0, 8).map((t) => `• ${esc(t.ten_bai)} (${esc(t.version)})`);
-        await sendTelegramTo(chat, `<b>🎶 Form Phái sinh mới</b> · ${code}\n${esc(d.sender_name)} · ${esc(d.label)}\n${d.batch_type && d.batch_type !== "song" ? `Lô ${d.batch_type === "chuyen_net" ? "CHUYỂN NET" : "KHO NHẠC"}: ${new Set(d.tracks.map((t) => t.orig_artist + "|" + t.orig_title)).size} bài gốc` : `Bài gốc: ${esc(d.original_artist)} – ${esc(d.original_title)}`}\n${d.tracks.length} bản phái sinh:\n${lines.join("\n")}${d.tracks.length > 8 ? `\n…và ${d.tracks.length - 8} bản nữa` : ""}${dupLine}${folderUrl ? `\n📁 <a href="${esc(folderUrl)}">Thư mục Drive</a>` : ""}\nMở: Tickets → Phái sinh → Hộp thư form.`);
+        await sendTelegramTo(chat, `<b>🎶 Form Phái sinh mới</b> · ${code}${parent ? ` (thêm vào lô ${parent.code})` : ""}\n${esc(d.sender_name)} · ${esc(d.label)}\n${d.batch_type && d.batch_type !== "song" ? `Lô ${d.batch_type === "chuyen_net" ? "CHUYỂN NET" : "KHO NHẠC"}: ${new Set(d.tracks.map((t) => t.orig_artist + "|" + t.orig_title)).size} bài gốc` : `Bài gốc: ${esc(d.original_artist)} – ${esc(d.original_title)}`}\n${d.tracks.length} bản phái sinh:\n${lines.join("\n")}${d.tracks.length > 8 ? `\n…và ${d.tracks.length - 8} bản nữa` : ""}${dupLine}${folderUrl ? `\n📁 <a href="${esc(folderUrl)}">Thư mục Drive</a>` : ""}\nMở: Tickets → Phái sinh → Hộp thư form.`);
       }
     } catch (e) { console.error("phai-sinh-form notice failed:", e.message); }
   };

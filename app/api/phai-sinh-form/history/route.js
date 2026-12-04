@@ -1,0 +1,36 @@
+// Round 765 — public: the earlier Phái sinh forms of a label, shown only to the sender who typed the SAME e-mail address they used on that form (no account needed).
+//   POST { label, email } -> { items:[{ code, created_at, status, batch_type, count, rows:[{ title, version, state: waiting|ticket|rejected, reason }] }] }
+// Only titles + progress are returned (no files, no other people's e-mail). Small per-IP brake.
+import { NextResponse } from "next/server";
+import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
+import { countHits, addHit, clientIp } from "../../../../lib/eventRateLimit";
+import { refCode } from "../../../../lib/phaiSinhNotify";
+
+export const dynamic = "force-dynamic";
+const noStore = { "Cache-Control": "no-store" };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const norm = (s) => String(s || "").trim().toLowerCase();
+
+export async function POST(request) {
+  if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
+  const ip = clientIp(request);
+  if (countHits("pshist:" + ip) >= 12) return NextResponse.json({ error: "Quá nhiều lượt tra cứu. Thử lại sau ít phút." }, { status: 429, headers: noStore });
+  addHit("pshist:" + ip);
+  let body = {};
+  try { body = await request.json(); } catch (e) { body = {}; }
+  const label = norm(body.label), email = norm(body.email);
+  if (!label || !EMAIL.test(email)) return NextResponse.json({ items: [] }, { headers: noStore });
+  const { data, error } = await supabaseAdmin.from("phai_sinh_submissions").select("id, created_at, status, label, contact_email, reject_reason, ticket_ids, payload").ilike("contact_email", email.replace(/[%_]/g, "")).order("created_at", { ascending: false }).limit(60);
+  if (error) return NextResponse.json({ error: "Không tra cứu được lúc này." }, { status: 500, headers: noStore });
+  const items = (data || []).filter((r) => norm(r.contact_email) === email && norm(r.label) === label).slice(0, 20).map((r) => {
+    const p = r.payload || {};
+    const rs = p._rows || Object.fromEntries((r.ticket_ids || []).map((x, i) => [i, { st: "ticket" }]));
+    const rows = (p.tracks || []).map((t, i) => {
+      const x = rs[i];
+      const state = x?.st === "ticket" || (!x && r.status === "ticket") ? "ticket" : x?.st === "rejected" || (!x && r.status === "rejected") ? "rejected" : "waiting";
+      return { title: t.ten_bai, version: t.version, state, reason: state === "rejected" ? (x?.reason || r.reject_reason || "") : "" };
+    });
+    return { code: refCode(r.id), created_at: r.created_at, status: r.status, batch_type: p.batch_type || "song", count: rows.length, rows: rows.slice(0, 200) };
+  });
+  return NextResponse.json({ items }, { headers: noStore });
+}
