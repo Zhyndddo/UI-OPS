@@ -65,7 +65,7 @@ export default function PhaiSinhInboxPage() {
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", cursor: "pointer" }} onClick={() => setOpen(isOpen ? null : r.id)}>
                   <div>
                     <b>{r.original_artist} – {r.original_title}</b>{r.dups?.length > 0 && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 800, color: "#e65100", border: "1px solid #e65100", borderRadius: 999, padding: "1px 8px" }}>⚠️ Trùng bài gốc ({r.dups.length})</span>}
-                    <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>{(p.tracks || []).length} bản phái sinh · {r.label} · {r.sender_name} · {fmt(r.created_at)}</div>
+                    <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>{(p.tracks || []).length} bản phái sinh · {r.label}{p._label_match ? " ✓" : ""} · {r.sender_name} · {fmt(r.created_at)}</div>
                   </div>
                   <span style={{ fontSize: 12 }}>{isOpen ? "▲" : "▼"}</span>
                 </div>
@@ -80,10 +80,11 @@ export default function PhaiSinhInboxPage() {
                     <div><b>Người gửi:</b> {r.sender_name}{r.sender_role ? ` (${r.sender_role})` : ""} · <a href={`mailto:${r.contact_email}`}>{r.contact_email}</a></div>
                     <div><b>Bài gốc:</b> {p.release_id && <span title="Form mở từ link gắn với sản phẩm trong app — bài gốc lấy từ dữ liệu của VIEENT">🔒 </span>}{r.original_artist} – {r.original_title}{p.original_did ? ` · DID ${p.original_did}` : ""}{p.original_link ? <> · <a href={p.original_link} target="_blank" rel="noreferrer">link</a></> : null}</div>
                     {p._drive && <div><b>Thư mục Drive:</b> <a href={p._drive} target="_blank" rel="noreferrer">mở thư mục file đã tải lên</a></div>}
+                    {(p.original_composer || p.original_lyricist || p.original_producer || p.original_mixer) && <div><b>Người thực hiện bài gốc:</b> Composer {p.original_composer || "—"} · Lyricist {p.original_lyricist || "—"} · Producer {p.original_producer || "—"} · Mixer {p.original_mixer || "—"}</div>}
                     {p.note && <div><b>Ghi chú:</b> {p.note}</div>}
                     {(p.tracks || []).map((t, i) => (
                       <div key={i} style={{ borderTop: "1px solid var(--border)", marginTop: 8, paddingTop: 8 }}>
-                        <b>{i + 1}. {t.ten_bai}</b> — {t.version} · {t.artist}{t.release_date ? ` · phát hành ${t.release_date.split("-").reverse().join("/")}` : ""}
+                        <b>{i + 1}. {t.ten_bai}</b> — {t.version} · {t.artist}{t.own_original && <span style={{ marginLeft: 6, fontSize: 12, color: "#e65100" }}>(bài gốc khác: {t.orig_artist} – {t.orig_title}{t.orig_did ? ` · DID ${t.orig_did}` : ""}{t.orig_link ? <> · <a href={t.orig_link} target="_blank" rel="noreferrer">link</a></> : null})</span>}{t.release_date ? ` · phát hành ${t.release_date.split("-").reverse().join("/")}` : ""}
                         <div>Composer: {t.composer || "—"} · Lyricist: {t.lyricist || "—"} · Producer: {t.producer || "—"} · Mixer: {t.mixer || "—"}{t.genre ? ` · ${t.genre}` : ""}</div>
                         <div>AI: {aiText(t.ai_tagging)} · <a href={t.link_audio} target="_blank" rel="noreferrer">audio</a>{t.link_artwork ? <> · <a href={t.link_artwork} target="_blank" rel="noreferrer">artwork</a></> : null}</div>
                         {t.lyrics && <div style={{ whiteSpace: "pre-wrap", color: "var(--text-faint)" }}>Lyrics: {t.lyrics.length > 200 ? t.lyrics.slice(0, 200) + "…" : t.lyrics}</div>}

@@ -3,11 +3,12 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 import { cleanPhaiSinhForm } from "../../../lib/phaiSinhForm";
+import { matchLabelNames } from "../../../lib/phaiSinhCatalog";
 import { readRightsToken } from "../../../lib/rightsToken";
 import { countHits, addHit, clientIp } from "../../../lib/eventRateLimit";
 import { sendTelegramTo } from "../../../lib/telegram";
 import { arChatIds } from "../../../lib/tgChats";
-import { songKey, refCode, findPhaiSinhDuplicates, sendPhaiSinhConfirmation, logPhaiSinhRow, keepPhaiSinhFiles } from "../../../lib/phaiSinhNotify";
+import { songKey, allSongKeys, refCode, findPhaiSinhDuplicates, sendPhaiSinhConfirmation, logPhaiSinhRow, keepPhaiSinhFiles } from "../../../lib/phaiSinhNotify";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -33,9 +34,11 @@ export async function POST(request) {
   }
   addHit("psform:" + ip);
   const dups = await findPhaiSinhDuplicates(supabaseAdmin, d, null);   // Round 754 — only warns AR, never blocks the sender
+  let labelMatch = false;
+  try { labelMatch = (await matchLabelNames(supabaseAdmin, d.label)).length > 0; } catch (e) { /* informational only */ }
   const { data, error } = await supabaseAdmin.from("phai_sinh_submissions").insert({
     sender_name: d.sender_name, sender_role: d.sender_role || null, contact_email: d.contact_email, label: d.label,
-    original_title: d.original_title, original_artist: d.original_artist, payload: { ...d, _key: songKey(d.original_title, d.original_artist) },
+    original_title: d.original_title, original_artist: d.original_artist, payload: { ...d, _key: songKey(d.original_title, d.original_artist), _keys: allSongKeys(d), _label_match: labelMatch },
   }).select("id").single();
   if (error || !data) {
     console.error("phai-sinh-form insert failed:", error?.message);
@@ -44,7 +47,7 @@ export async function POST(request) {
   }
   const code = refCode(data.id);
   const folderUrl = await keepPhaiSinhFiles(d, data.id);   // uploaded files -> permanent folder (best effort)
-  if (folderUrl) await supabaseAdmin.from("phai_sinh_submissions").update({ payload: { ...d, _key: songKey(d.original_title, d.original_artist), _drive: folderUrl } }).eq("id", data.id);
+  if (folderUrl) await supabaseAdmin.from("phai_sinh_submissions").update({ payload: { ...d, _key: songKey(d.original_title, d.original_artist), _keys: allSongKeys(d), _label_match: labelMatch, _drive: folderUrl } }).eq("id", data.id);
   const dupLine = dups.length ? `\n⚠️ Bài gốc này đã có ${dups.length} form trước (${dups.map((x) => (x.status === "ticket" ? "đã tạo ticket" : "đang chờ")).join(", ")})${dups.some((x) => x.same_tracks.length) ? " — TRÙNG cả tên bản phái sinh: " + esc([...new Set(dups.flatMap((x) => x.same_tracks))].slice(0, 5).join(", ")) : ""}.` : "";
   const notice = async () => {   // AR notice (never blocks the submission)
     try {
