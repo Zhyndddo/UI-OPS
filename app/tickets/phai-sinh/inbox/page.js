@@ -82,7 +82,7 @@ export default function PhaiSinhInboxPage() {
                     <div><b>Người gửi:</b> {r.sender_name}{r.sender_role ? ` (${r.sender_role})` : ""} · <a href={`mailto:${r.contact_email}`}>{r.contact_email}</a></div>
                     <div><b>Bài gốc:</b> {p.release_id && <span title="Form mở từ link gắn với sản phẩm trong app — bài gốc lấy từ dữ liệu của VIEENT">🔒 </span>}{r.original_artist} – {r.original_title}{p.original_did ? ` · DID ${p.original_did}` : ""}{p.original_link ? <> · <a href={p.original_link} target="_blank" rel="noreferrer">link</a></> : null}</div>
                     {p._drive && <div><b>Thư mục Drive:</b> <a href={p._drive} target="_blank" rel="noreferrer">mở thư mục file đã tải lên</a></div>}
-                    {p.rights && <div><b>Tác quyền (chung):</b> {rtLine(p.rights)}{p.rights.proof ? <> · minh chứng: {p.rights.proof}</> : null}{p.rights.proof_image ? <> · <a href={p.rights.proof_image} target="_blank" rel="noreferrer">ảnh minh chứng</a></> : null}</div>}
+                    {rightsUsed(p.rights) && <div><b>Tác quyền (chung):</b> {rtLine(p.rights)}{p.rights.proof ? <> · minh chứng: {p.rights.proof}</> : null}{p.rights.proof_image ? <> · <a href={p.rights.proof_image} target="_blank" rel="noreferrer">ảnh minh chứng</a></> : null}</div>}
                     {(p.original_composer || p.original_lyricist || p.original_producer || p.original_mixer) && <div><b>Người thực hiện bài gốc:</b> Composer {p.original_composer || "—"} · Lyricist {p.original_lyricist || "—"} · Producer {p.original_producer || "—"} · Mixer {p.original_mixer || "—"}</div>}
                     {p.note && <div><b>Ghi chú:</b> {p.note}</div>}
                     {(p.tracks || []).map((t, i) => (
@@ -91,7 +91,7 @@ export default function PhaiSinhInboxPage() {
                         <div>Composer: {t.composer || "—"} · Lyricist: {t.lyricist || "—"} · Producer: {t.producer || "—"} · Mixer: {t.mixer || "—"}{t.genre ? ` · ${t.genre}` : ""}</div>
                         <div>AI: {aiText(t.ai_tagging)} · <a href={t.link_audio} target="_blank" rel="noreferrer">audio</a>{t.link_artwork ? <> · <a href={t.link_artwork} target="_blank" rel="noreferrer">artwork</a></> : null}</div>
                         {t.lyrics && <div style={{ whiteSpace: "pre-wrap", color: "var(--text-faint)" }}>Lyrics: {t.lyrics.length > 200 ? t.lyrics.slice(0, 200) + "…" : t.lyrics}</div>}
-                        {rightsUsed(t.rights) && <div style={{ color: "#e65100" }}>Tác quyền RIÊNG: {rtLine(t.rights)}{t.rights_note ? ` · ${t.rights_note}` : ""}</div>}
+                        {rightsUsed(t.rights) && <div style={{ color: "#e65100" }}>Tác quyền: {rtLine(t.rights)}{t.rights_note ? ` · ${t.rights_note}` : ""}</div>}
                         {t.note && <div>Ghi chú: {t.note}</div>}
                       </div>
                     ))}
