@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
 import { effOriginal } from "../../../../lib/phaiSinhForm";
+import { tacQuyenText } from "../../../../lib/phaiSinhRights";
 import { findPhaiSinhDuplicates, refCode, sendPhaiSinhRejectEmail, notifyArGroup, eh } from "../../../../lib/phaiSinhNotify";
 
 export const maxDuration = 30;
@@ -67,15 +68,15 @@ export async function POST(request) {
   if (!tab) return NextResponse.json({ error: "Không tìm thấy loại ticket Phái sinh." }, { status: 500, headers: noStore });
   const p = sub.payload || {};
   const ai = (t) => { const a = t.ai_tagging || {}; return a.level === "none" ? "Không dùng AI" : a.level === "some" ? "Có dùng AI: " + [a.parts?.song && "sáng tác", a.parts?.beat && "beat", a.parts?.vocal && "vocal"].filter(Boolean).join(", ") : ""; };
-  const rights = "Khai báo qua form công khai: người gửi xác nhận sở hữu / được ủy quyền hợp pháp các bản phái sinh; bản gốc (vocal người thật) đã phát hành.";
   const ids = [...(sub.ticket_ids || [])];   // a half-finished earlier try is resumed, never duplicated
   for (const t of (p.tracks || []).slice(ids.length)) {
     const o = effOriginal(p, t);   // Round 760 — this version's own original when it has one
     const data = {
       typeRequest: "Phái sinh", tenBai: t.ten_bai, relatedDid: o.did || "", artist: t.artist, label: p.label, composer: t.composer || "", producer: t.producer || "",
-      url: t.link_audio, tacQuyen: rights, releaseDate: t.release_date || "", releaseTime: "",
-      description: [`Version: ${t.version}`, `Bài gốc: ${o.artist} – ${o.title}${o.link ? " (" + o.link + ")" : ""}${p.release_id && !o.own ? " [sản phẩm trong app, link có chữ ký]" : ""}`, ai(t), [o.composer && "Composer gốc: " + o.composer, o.lyricist && "Lyricist gốc: " + o.lyricist, o.producer && "Producer gốc: " + o.producer, o.mixer && "Mixer gốc: " + o.mixer].filter(Boolean).join(" · "), t.link_artwork ? "Artwork: " + t.link_artwork : "", t.lyrics ? "Lyrics: " + t.lyrics.slice(0, 500) : "", t.note, p.note, p._drive ? "Thư mục Drive: " + p._drive : "", `Form công khai #${id.slice(0, 8)} — ${p.sender_name} <${p.contact_email}>`].filter(Boolean).join("\n"),
+      url: t.link_audio, tacQuyen: p.rights ? tacQuyenText(p, t) : "Khai báo qua form công khai: người gửi xác nhận sở hữu / được ủy quyền hợp pháp các bản phái sinh; bản gốc (vocal người thật) đã phát hành.", releaseDate: t.release_date || "", releaseTime: t.release_time || "",
+      description: ["Full CID, FB +4 ngày, TikTok +7 ngày", `Version: ${t.version}`, `Bài gốc: ${o.artist} – ${o.title}${o.link ? " (" + o.link + ")" : ""}${p.release_id && !o.own ? " [sản phẩm trong app, link có chữ ký]" : ""}`, ai(t), [o.composer && "Composer gốc: " + o.composer, o.lyricist && "Lyricist gốc: " + o.lyricist, o.producer && "Producer gốc: " + o.producer, o.mixer && "Mixer gốc: " + o.mixer].filter(Boolean).join(" · "), t.link_artwork ? "Artwork: " + t.link_artwork : "", t.lyrics ? "Lyrics: " + t.lyrics.slice(0, 500) : "", t.note, p.note, p._drive ? "Thư mục Drive: " + p._drive : "", `Form công khai #${id.slice(0, 8)} — ${p.sender_name} <${p.contact_email}>`].filter(Boolean).join("\n"),
     };
+    if (t.featuring) data.featureArtist = t.featuring;
     if (t.lyricist) data.lyricist = t.lyricist;
     if (t.mixer) data.mixer = t.mixer;
     const { data: created, error } = await supabaseAdmin.from("tickets").insert({
