@@ -32,7 +32,7 @@ export default function PhaiSinhInboxPage() {
 
   async function act(body, ok) {
     setBusy(true); setErr(""); setMsg("");
-    try { await call("POST", body); setMsg(ok); await load(); }
+    try { const j = await call("POST", body); setMsg(ok + (body.action === "reject" ? (j.emailed ? " Đã gửi email cho người gửi." : " (Chưa gửi được email — hãy liên hệ họ trực tiếp.)") : "")); await load(); }
     catch (e) {
       // Round 754 — the same original song already has tickets: AR can still go on after reading the warning
       if (e.duplicate && !body.force && confirm(e.message + "\n\nVẫn tạo ticket?")) { try { await call("POST", { ...body, force: true }); setMsg(ok); } catch (e2) { setErr(e2.message); } await load(); }
@@ -78,7 +78,8 @@ export default function PhaiSinhInboxPage() {
                       </div>
                     )}
                     <div><b>Người gửi:</b> {r.sender_name}{r.sender_role ? ` (${r.sender_role})` : ""} · <a href={`mailto:${r.contact_email}`}>{r.contact_email}</a></div>
-                    <div><b>Bài gốc:</b> {r.original_artist} – {r.original_title}{p.original_did ? ` · DID ${p.original_did}` : ""}{p.original_link ? <> · <a href={p.original_link} target="_blank" rel="noreferrer">link</a></> : null}</div>
+                    <div><b>Bài gốc:</b> {p.release_id && <span title="Form mở từ link gắn với sản phẩm trong app — bài gốc lấy từ dữ liệu của VIEENT">🔒 </span>}{r.original_artist} – {r.original_title}{p.original_did ? ` · DID ${p.original_did}` : ""}{p.original_link ? <> · <a href={p.original_link} target="_blank" rel="noreferrer">link</a></> : null}</div>
+                    {p._drive && <div><b>Thư mục Drive:</b> <a href={p._drive} target="_blank" rel="noreferrer">mở thư mục file đã tải lên</a></div>}
                     {p.note && <div><b>Ghi chú:</b> {p.note}</div>}
                     {(p.tracks || []).map((t, i) => (
                       <div key={i} style={{ borderTop: "1px solid var(--border)", marginTop: 8, paddingTop: 8 }}>
@@ -94,7 +95,7 @@ export default function PhaiSinhInboxPage() {
                     {r.status === "rejected" && <div style={{ marginTop: 8 }}>⛔ Đã từ chối{r.reject_reason ? `: ${r.reject_reason}` : ""}</div>}
                     <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                       {r.status === "new" && <button type="button" style={{ ...small, background: "#ff7a1a", color: "#fff", border: "none" }} disabled={busy} onClick={() => { if (confirm(`Tạo ${(p.tracks || []).length} ticket Phái sinh từ form này?`)) act({ action: "convert", id: r.id }, "Đã tạo ticket."); }}>Tạo ticket ({(p.tracks || []).length})</button>}
-                      {r.status === "new" && <button type="button" style={small} disabled={busy} onClick={() => { const why = prompt("Lý do từ chối (không bắt buộc):"); if (why !== null) act({ action: "reject", id: r.id, reason: why }, "Đã từ chối."); }}>Từ chối</button>}
+                      {r.status === "new" && <button type="button" style={small} disabled={busy} onClick={() => { const why = prompt("Lý do từ chối (không bắt buộc). Người gửi sẽ nhận email kèm lý do này:"); if (why !== null) act({ action: "reject", id: r.id, reason: why }, "Đã từ chối."); }}>Từ chối</button>}
                       {r.status === "rejected" && <button type="button" style={small} disabled={busy} onClick={() => act({ action: "reopen", id: r.id }, "Đã mở lại.")}>Mở lại</button>}
                     </div>
                   </div>

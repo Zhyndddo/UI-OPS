@@ -3,10 +3,11 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 import { cleanPhaiSinhForm } from "../../../lib/phaiSinhForm";
+import { readRightsToken } from "../../../lib/rightsToken";
 import { countHits, addHit, clientIp } from "../../../lib/eventRateLimit";
 import { sendTelegramTo } from "../../../lib/telegram";
 import { arChatIds } from "../../../lib/tgChats";
-import { songKey, refCode, findPhaiSinhDuplicates, sendPhaiSinhConfirmation, logPhaiSinhRow } from "../../../lib/phaiSinhNotify";
+import { songKey, refCode, findPhaiSinhDuplicates, sendPhaiSinhConfirmation, logPhaiSinhRow, keepPhaiSinhFiles } from "../../../lib/phaiSinhNotify";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -22,6 +23,14 @@ export async function POST(request) {
   const ci = cleanPhaiSinhForm(body.form);
   if (!ci.ok) return NextResponse.json({ error: ci.error }, { status: 400, headers: noStore });
   const d = ci.data;
+  // Round 757 — signed per-release link: the original song comes from the database, whatever the browser sent
+  if (body.token) {
+    const rid = readRightsToken(String(body.token));
+    if (!rid) return NextResponse.json({ error: "Link không hợp lệ hoặc đã hết hạn. Vui lòng xin lại link từ VIEENT." }, { status: 400, headers: noStore });
+    const { data: rel } = await supabaseAdmin.from("releases").select("title, main_artist, did").eq("id", rid).maybeSingle();
+    if (!rel) return NextResponse.json({ error: "Không tìm thấy sản phẩm gốc." }, { status: 400, headers: noStore });
+    d.original_title = rel.title || d.original_title; d.original_artist = rel.main_artist || d.original_artist; d.original_did = rel.did || d.original_did; d.release_id = rid;
+  }
   addHit("psform:" + ip);
   const dups = await findPhaiSinhDuplicates(supabaseAdmin, d, null);   // Round 754 — only warns AR, never blocks the sender
   const { data, error } = await supabaseAdmin.from("phai_sinh_submissions").insert({
@@ -34,17 +43,19 @@ export async function POST(request) {
     return NextResponse.json({ error: missing ? "Hệ thống chưa sẵn sàng (thiếu bảng dữ liệu), vui lòng báo VIEENT." : "Lỗi hệ thống, thử lại sau." }, { status: 500, headers: noStore });
   }
   const code = refCode(data.id);
+  const folderUrl = await keepPhaiSinhFiles(d, data.id);   // uploaded files -> permanent folder (best effort)
+  if (folderUrl) await supabaseAdmin.from("phai_sinh_submissions").update({ payload: { ...d, _key: songKey(d.original_title, d.original_artist), _drive: folderUrl } }).eq("id", data.id);
   const dupLine = dups.length ? `\n⚠️ Bài gốc này đã có ${dups.length} form trước (${dups.map((x) => (x.status === "ticket" ? "đã tạo ticket" : "đang chờ")).join(", ")})${dups.some((x) => x.same_tracks.length) ? " — TRÙNG cả tên bản phái sinh: " + esc([...new Set(dups.flatMap((x) => x.same_tracks))].slice(0, 5).join(", ")) : ""}.` : "";
   const notice = async () => {   // AR notice (never blocks the submission)
     try {
       const chat = arChatIds()[0];
       if (chat) {
         const lines = d.tracks.slice(0, 8).map((t) => `• ${esc(t.ten_bai)} (${esc(t.version)})`);
-        await sendTelegramTo(chat, `<b>🎶 Form Phái sinh mới</b> · ${code}\n${esc(d.sender_name)} · ${esc(d.label)}\nBài gốc: ${esc(d.original_artist)} – ${esc(d.original_title)}\n${d.tracks.length} bản phái sinh:\n${lines.join("\n")}${d.tracks.length > 8 ? `\n…và ${d.tracks.length - 8} bản nữa` : ""}${dupLine}\nMở: Tickets → Phái sinh → Hộp thư form.`);
+        await sendTelegramTo(chat, `<b>🎶 Form Phái sinh mới</b> · ${code}\n${esc(d.sender_name)} · ${esc(d.label)}\nBài gốc: ${esc(d.original_artist)} – ${esc(d.original_title)}\n${d.tracks.length} bản phái sinh:\n${lines.join("\n")}${d.tracks.length > 8 ? `\n…và ${d.tracks.length - 8} bản nữa` : ""}${dupLine}${folderUrl ? `\n📁 <a href="${esc(folderUrl)}">Thư mục Drive</a>` : ""}\nMở: Tickets → Phái sinh → Hộp thư form.`);
       }
     } catch (e) { console.error("phai-sinh-form notice failed:", e.message); }
   };
   // email to the sender + Drive log row + Telegram run at the same time; each is best effort
-  const [emailed] = await Promise.all([sendPhaiSinhConfirmation(d, data.id), logPhaiSinhRow(d, data.id), notice()]);
+  const [emailed] = await Promise.all([sendPhaiSinhConfirmation(d, data.id), logPhaiSinhRow(d, data.id, folderUrl), notice()]);
   return NextResponse.json({ ok: true, id: data.id, code, emailed }, { headers: noStore });
 }

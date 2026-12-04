@@ -4,7 +4,7 @@
 //   POST { action: "reject", id, reason } / { action: "reopen", id }
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
-import { findPhaiSinhDuplicates, refCode } from "../../../../lib/phaiSinhNotify";
+import { findPhaiSinhDuplicates, refCode, sendPhaiSinhRejectEmail, notifyArGroup, eh } from "../../../../lib/phaiSinhNotify";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -44,8 +44,12 @@ export async function POST(request) {
   const now = new Date().toISOString();
 
   if (body.action === "reject") {
-    await supabaseAdmin.from("phai_sinh_submissions").update({ status: "rejected", reject_reason: String(body.reason || "").slice(0, 500) || null, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
-    return NextResponse.json({ ok: true }, { headers: noStore });
+    const reason = String(body.reason || "").slice(0, 500);
+    await supabaseAdmin.from("phai_sinh_submissions").update({ status: "rejected", reject_reason: reason || null, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
+    // Round 758 — the sender is told by email (with the reason), and the AR group sees who rejected what
+    const emailed = body.notify === false ? false : await sendPhaiSinhRejectEmail(sub, reason);
+    await notifyArGroup(`<b>⛔ Form Phái sinh bị từ chối</b> · ${refCode(id)}\n${eh(sub.original_artist)} – ${eh(sub.original_title)} (${eh(sub.sender_name)} · ${eh(sub.label)})\nBởi ${eh(me.name || me.email)}${reason ? `\nLý do: ${eh(reason)}` : ""}\n${emailed ? "Đã gửi email cho người gửi." : "⚠️ Chưa gửi được email cho người gửi."}`);
+    return NextResponse.json({ ok: true, emailed }, { headers: noStore });
   }
   if (body.action === "reopen") {
     await supabaseAdmin.from("phai_sinh_submissions").update({ status: "new", reject_reason: null }).eq("id", id).neq("status", "ticket");
@@ -68,7 +72,7 @@ export async function POST(request) {
     const data = {
       typeRequest: "Phái sinh", tenBai: t.ten_bai, relatedDid: p.original_did || "", artist: t.artist, label: p.label, composer: t.composer || "", producer: t.producer || "",
       url: t.link_audio, tacQuyen: rights, releaseDate: t.release_date || "", releaseTime: "",
-      description: [`Version: ${t.version}`, `Bài gốc: ${p.original_artist} – ${p.original_title}${p.original_link ? " (" + p.original_link + ")" : ""}`, ai(t), t.link_artwork ? "Artwork: " + t.link_artwork : "", t.lyrics ? "Lyrics: " + t.lyrics.slice(0, 500) : "", t.note, p.note, `Form công khai #${id.slice(0, 8)} — ${p.sender_name} <${p.contact_email}>`].filter(Boolean).join("\n"),
+      description: [`Version: ${t.version}`, `Bài gốc: ${p.original_artist} – ${p.original_title}${p.original_link ? " (" + p.original_link + ")" : ""}${p.release_id ? " [sản phẩm trong app, link có chữ ký]" : ""}`, ai(t), t.link_artwork ? "Artwork: " + t.link_artwork : "", t.lyrics ? "Lyrics: " + t.lyrics.slice(0, 500) : "", t.note, p.note, p._drive ? "Thư mục Drive: " + p._drive : "", `Form công khai #${id.slice(0, 8)} — ${p.sender_name} <${p.contact_email}>`].filter(Boolean).join("\n"),
     };
     if (t.lyricist) data.lyricist = t.lyricist;
     if (t.mixer) data.mixer = t.mixer;
@@ -83,5 +87,6 @@ export async function POST(request) {
     ids.push(created.id);
   }
   await supabaseAdmin.from("phai_sinh_submissions").update({ status: "ticket", ticket_ids: ids, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
+  await notifyArGroup(`<b>✅ Form Phái sinh đã tạo ticket</b> · ${refCode(id)}\n${eh(p.original_artist)} – ${eh(p.original_title)} (${eh(p.sender_name)} · ${eh(p.label)})\n${ids.length} ticket Phái sinh · bởi ${eh(me.name || me.email)}`);
   return NextResponse.json({ ok: true, ticket_ids: ids }, { headers: noStore });
 }

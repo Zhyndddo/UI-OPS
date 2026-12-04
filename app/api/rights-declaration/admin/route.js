@@ -35,6 +35,7 @@ export async function GET(request) {
   if (q.get("link")) {
     const t = makeRightsToken(q.get("link"));
     if (!t) return NextResponse.json({ error: "Could not make a link (bad release id or no secret configured)." }, { status: 400, headers: noStore });
+    if (q.get("kind") === "phaisinh") return NextResponse.json({ url: `${new URL(request.url).origin}/newphaisinh/${t}` }, { headers: noStore });   // Round 757
     return NextResponse.json({ url: `${new URL(request.url).origin}/khai-bao/${t}` }, { headers: noStore });
   }
   if (q.get("missing")) {   // Round 741 — products with NO live rights declaration + the artist form link (/newproject/<token>), for the dashboard export
