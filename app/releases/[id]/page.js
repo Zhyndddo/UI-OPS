@@ -691,6 +691,8 @@ export default function ReleaseDetailPage() {
   // package section into view instead of leaving AR to find it themselves.
   useEffect(() => {
     if (searchParams?.get("focus") === "media_booking") setTab("media_booking");
+    const tp = searchParams?.get("tab");   // Round 778: /releases/<id>?tab=info opens that tab (link from the rights ticket)
+    if (tp && TABS.some((x) => x.key === tp)) setTab(tp);
   }, [searchParams]);
 
   // "PHỤ LỤC TRUYỀN THÔNG (CHỌN GÓI TỰ ĐỘNG CHỌN YES)" — the moment the

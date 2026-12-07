@@ -64,6 +64,12 @@ export async function GET(request) {
     const { data } = await supabaseAdmin.from("releases").select("id, did, title, main_artist").or(`title.ilike.%${s}%,did.ilike.%${s}%,main_artist.ilike.%${s}%`).limit(15);
     return NextResponse.json({ releases: data || [] }, { headers: noStore });
   }
+  if (q.get("forRelease") != null) {   // Round 778 — the ticket (declaration) of a product, for the "back to ticket" button on the release page
+    const rid = String(q.get("forRelease") || "");
+    if (!/^[0-9a-f-]{36}$/i.test(rid)) return NextResponse.json({ id: null }, { headers: noStore });
+    const { data } = await supabaseAdmin.from("rights_declarations").select("id, status").eq("release_id", rid).in("status", ["confirmed", "pending"]).order("created_at", { ascending: false }).limit(1);
+    return NextResponse.json({ id: data?.[0]?.id || null }, { headers: noStore });
+  }
   if (q.get("similar") != null) {   // Round 767 — products that look like this declaration's song (shown in the confirm popup)
     const { data: dr } = await supabaseAdmin.from("rights_declarations").select("song_title, performer, info").eq("id", q.get("similar")).maybeSingle();
     if (!dr) return NextResponse.json({ releases: [] }, { headers: noStore });
@@ -120,6 +126,31 @@ export async function GET(request) {
 }
 
 const emptyEntry = () => ({ owner: "", validFrom: "", validTo: "", noTimeLimit: false, contract: "", note: "", fullyHeld: "" });
+
+// Round 778 — the shapes the confirm writes onto the product, as functions so "undo confirm" can rebuild an OLDER declaration's version
+const declOf = (row, at, byName) => ({
+
+    declaration_id: row.id, confirmed_at: at, confirmed_by_name: byName || null,
+    song_title: row.song_title, composer: row.composer, performer: row.performer, producer: row.producer, mixer: row.mixer,
+    owned: row.owned, licensed: row.licensed, licensed_until: row.licensed_until || {}, proof: row.proof, platforms: row.platforms, platforms_note: row.platforms_note,
+    term: row.term, term_note: row.term_note, signer_name: row.signer_name, holder_name: row.holder_name || null, signed_pdf_url: row.signed_pdf_url || null, signed_at: row.signed_at || null, holder_confirmed: row.sign_status === "signed" && row.holder_audit ? { name: row.holder_audit.typed_name || row.holder_name, at: row.signed_at, ip: row.holder_audit.ip || null } : null, submitted_at: row.created_at, pdf_url: row.pdf_url,
+});
+function fillChecklist(base, row, day) {   // fills EMPTY cells only (never overwrites what AR typed)
+  const cl = base && typeof base === "object" ? JSON.parse(JSON.stringify(base)) : {};
+  for (const r of RIGHTS) {
+    const e = { ...emptyEntry(), ...(cl[r.checklist] || {}) };
+    if (row.owned?.[r.key] && !e.fullyHeld) e.fullyHeld = "yes";
+    if (row.licensed?.[r.key]) {
+      const until = row.licensed_until?.[r.key];
+      if (until && !e.validTo && !e.noTimeLimit) e.validTo = until;   // Thời hạn from the form -> checklist "valid to" (empty only)
+      if (!e.note) e.note = `Được cấp phép bởi chủ sở hữu (khai báo form ${day})`;
+      if (!e.contract && /^https?:\/\//i.test(row.proof || "")) e.contract = row.proof;
+    }
+    if (row.term === "perpetual" && !e.validFrom && !e.validTo) e.noTimeLimit = true;
+    cl[r.checklist] = e;
+  }
+  return cl;
+}
 
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
@@ -272,6 +303,52 @@ export async function POST(request) {
     try { await sendHolderMail(m, row, makeHolderLink(siteOrigin(request), row.id)); } catch (e) { return NextResponse.json({ error: "Không gửi được email: " + e.message }, { status: 502, headers: noStore }); }
     return NextResponse.json({ ok: true }, { headers: noStore });
   }
+  if (body.action === "undo_confirm") {   // Round 778 — a ticket was confirmed into the wrong product: put the product, its info form and the ticket back
+    if (row.status !== "confirmed" || !row.release_id) return NextResponse.json({ error: "Khai báo này chưa được xác nhận vào product nào." }, { status: 400, headers: noStore });
+    const relId = row.release_id;
+    const { data: lgRow } = await supabaseAdmin.from("rights_declaration_log").select("detail").eq("declaration_id", row.id).eq("action", "confirmed").order("created_at", { ascending: false }).limit(1);
+    const snap = lgRow?.[0]?.detail?.snapshot || null;
+    const { data: rel } = await supabaseAdmin.from("releases").select("id, copyright_checklist, rights_declaration").eq("id", relId).maybeSingle();
+    const notes = [];
+    if (rel) {
+      const patch = {};
+      if (rel.rights_declaration?.declaration_id === row.id) patch.rights_declaration = snap ? snap.decl_before : null;
+      if (snap) patch.copyright_checklist = snap.checklist_before;
+      else if (rel.copyright_checklist && typeof rel.copyright_checklist === "object") {   // older confirm without a snapshot: clear only what this declaration would have written (best effort)
+        const cl = JSON.parse(JSON.stringify(rel.copyright_checklist));
+        for (const r of RIGHTS) {
+          const e = cl[r.checklist]; if (!e) continue;
+          if (row.owned?.[r.key] && e.fullyHeld === "yes") e.fullyHeld = "";
+          if (row.licensed?.[r.key]) {
+            const until = row.licensed_until?.[r.key];
+            if (until && e.validTo === until) e.validTo = "";
+            if (String(e.note || "").startsWith("Được cấp phép bởi chủ sở hữu (khai báo form")) e.note = "";
+            if (row.proof && e.contract === row.proof) e.contract = "";
+          }
+          if (row.term === "perpetual" && e.noTimeLimit === true) e.noTimeLimit = false;
+        }
+        // the product's EARLIER confirmed declaration (e.g. the old Single): put its contribution back, so a value it had written is not lost
+        const { data: prevs } = await supabaseAdmin.from("rights_declarations").select("*").eq("release_id", relId).eq("status", "confirmed").neq("id", row.id).order("confirmed_at", { ascending: false }).limit(1);
+        const prev = prevs?.[0] || null;
+        patch.copyright_checklist = prev ? fillChecklist(cl, prev, new Date(prev.confirmed_at || prev.created_at).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })) : cl;
+        if (rel.rights_declaration?.declaration_id === row.id) patch.rights_declaration = prev ? declOf(prev, prev.confirmed_at, null) : null;
+        notes.push(`Xác nhận cũ không có bản lưu — đã xoá các ô Copyrights khớp giá trị form này${prev ? ` và khôi phục khai báo trước đó của product (“${prev.song_title}”)` : ""}; kiểm tra lại tab Copyrights của product.`);
+      }
+      if (Object.keys(patch).length) { const { error: ue } = await supabaseAdmin.from("releases").update(patch).eq("id", relId); if (ue) return NextResponse.json({ error: ue.message }, { status: 500, headers: noStore }); }
+    }
+    // the release-info form that the confirm copied from the blank form (only that one: same sender e-mail + same submit time)
+    if (snap ? snap.info_created : true) {
+      try { await supabaseAdmin.from("release_info_forms").delete().eq("release_id", relId).eq("source", "public").eq("submitted_at", row.created_at).eq("contact_email", row.contact_email || ""); } catch (e) { /* keep */ }
+    }
+    await supabaseAdmin.from("rights_declarations").update({ status: "pending", release_id: null, confirmed_by: null, confirmed_at: null }).eq("id", row.id);
+    if (row.ticket_id) {
+      try { const { data: tk } = await supabaseAdmin.from("tickets").select("data").eq("id", row.ticket_id).maybeSingle(); if (tk) { const d2 = { ...(tk.data || {}) }; delete d2.releaseId; delete d2.did; await supabaseAdmin.from("tickets").update({ data: d2 }).eq("id", row.ticket_id); } } catch (e) { /* keep */ }
+      await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "PENDING");
+    }
+    await lg("undo_confirm", { detail: { release_id: relId, snapshot_used: !!snap } });
+    notes.push("File đã chuyển vào thư mục Drive của product (nếu có) không được chuyển lại — di chuyển tay nếu cần.");
+    return NextResponse.json({ ok: true, notes }, { headers: noStore });
+  }
   if (body.action !== "confirm") return NextResponse.json({ error: "Unknown action." }, { status: 400, headers: noStore });
   if (row.status === "superseded") return NextResponse.json({ error: "Khai báo này đã bị thay thế bởi bản mới — hãy xác nhận bản mới." }, { status: 400, headers: noStore });
 
@@ -279,31 +356,15 @@ export async function POST(request) {
   if (["sent", "declined"].includes(row.sign_status)) return NextResponse.json({ error: row.sign_status === "declined" ? "Chủ sở hữu quyền đã từ chối — không thể xác nhận." : "Chủ sở hữu quyền chưa xác nhận. Chờ họ xác nhận (hoặc bấm Gửi lại link) rồi xác nhận." }, { status: 400, headers: noStore });
   const releaseId = body.release_id || row.release_id;
   if (!releaseId) return NextResponse.json({ error: "Pick the product first." }, { status: 400, headers: noStore });
-  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, copyright_checklist").eq("id", releaseId).maybeSingle();
+  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, copyright_checklist, rights_declaration").eq("id", releaseId).maybeSingle();
   if (!rel) return NextResponse.json({ error: "Product not found." }, { status: 404, headers: noStore });
 
   const now = new Date().toISOString();
   const day = new Date().toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-  const decl = {
-    declaration_id: row.id, confirmed_at: now, confirmed_by_name: me.name || null,
-    song_title: row.song_title, composer: row.composer, performer: row.performer, producer: row.producer, mixer: row.mixer,
-    owned: row.owned, licensed: row.licensed, licensed_until: row.licensed_until || {}, proof: row.proof, platforms: row.platforms, platforms_note: row.platforms_note,
-    term: row.term, term_note: row.term_note, signer_name: row.signer_name, holder_name: row.holder_name || null, signed_pdf_url: row.signed_pdf_url || null, signed_at: row.signed_at || null, holder_confirmed: row.sign_status === "signed" && row.holder_audit ? { name: row.holder_audit.typed_name || row.holder_name, at: row.signed_at, ip: row.holder_audit.ip || null } : null, submitted_at: row.created_at, pdf_url: row.pdf_url,
-  };
+  const decl = declOf(row, now, me.name || null);
   // Copyright checklist (Q1 master / Q2 vocal / Q3 author): fill EMPTY fields only — never overwrite what AR already entered.
-  const cl = rel.copyright_checklist && typeof rel.copyright_checklist === "object" ? { ...rel.copyright_checklist } : {};
-  for (const r of RIGHTS) {
-    const e = { ...emptyEntry(), ...(cl[r.checklist] || {}) };
-    if (row.owned?.[r.key] && !e.fullyHeld) e.fullyHeld = "yes";
-    if (row.licensed?.[r.key]) {
-      const until = row.licensed_until?.[r.key];
-      if (until && !e.validTo && !e.noTimeLimit) e.validTo = until;   // Thời hạn from the form -> checklist "valid to" (empty only)
-      if (!e.note) e.note = `Được cấp phép bởi chủ sở hữu (khai báo form ${day})`;
-      if (!e.contract && /^https?:\/\//i.test(row.proof || "")) e.contract = row.proof;
-    }
-    if (row.term === "perpetual" && !e.validFrom && !e.validTo) e.noTimeLimit = true;
-    cl[r.checklist] = e;
-  }
+  const snap = { release_id: rel.id, checklist_before: rel.copyright_checklist ?? null, decl_before: rel.rights_declaration ?? null, info_created: false };   // Round 778: lets "undo confirm" put everything back
+  const cl = fillChecklist(rel.copyright_checklist, row, day);
   const { error } = await supabaseAdmin.from("releases").update({ rights_declaration: decl, copyright_checklist: cl }).eq("id", rel.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
   await supabaseAdmin.from("rights_declarations").update({ status: "confirmed", release_id: rel.id, confirmed_by: me.id, confirmed_at: now }).eq("id", row.id);
@@ -313,6 +374,7 @@ export async function POST(request) {
       const { data: have } = await supabaseAdmin.from("release_info_forms").select("release_id").eq("release_id", rel.id).maybeSingle();
       if (!have) {
         const { _inbox, ...answers } = row.info;
+        snap.info_created = true;
         await supabaseAdmin.from("release_info_forms").insert({ release_id: rel.id, answers, status: "submitted", source: "public", contact_email: row.contact_email || null, submitted_at: row.created_at || now, updated_at: now });
         await createReleaseFolder(supabaseAdmin, rel.id);   // refuses by itself without a release date
         if (_inbox) { const mv = await moveInboxToRelease(supabaseAdmin, rel.id, _inbox); if (!mv?.ok) console.error("[rights-admin] inbox move failed:", mv?.error); }   // Round 700
@@ -348,6 +410,6 @@ export async function POST(request) {
     } catch (e) { console.error("[rights-admin] ticket did:", e.message); }
     await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
   }
-  await lg("confirmed", { detail: { release_id: rel.id, pdf_copied: !!pdfCopied } });
+  await lg("confirmed", { detail: { release_id: rel.id, pdf_copied: !!pdfCopied, snapshot: snap } });
   return NextResponse.json({ ok: true, pdfCopied: !!pdfCopied }, { headers: noStore });
 }

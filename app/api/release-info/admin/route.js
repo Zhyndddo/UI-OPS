@@ -56,7 +56,7 @@ export async function POST(request) {
   if (!me) return bad("Not authorized.", 403);
   let b = null; try { b = await request.json(); } catch { /* below */ }
   const id = String(b?.id || "");
-  if (!UUID.test(id) || !["confirm", "reject", "reopen"].includes(b?.action)) return bad("Bad request.");
+  if (!UUID.test(id) || !["confirm", "reject", "reopen", "preview"].includes(b?.action)) return bad("Bad request.");
   const { data: row } = await supabaseAdmin.from("release_info_forms").select("*").eq("id", id).maybeSingle();
   if (!row) return bad("Not found.", 404);
   const now = new Date().toISOString();
@@ -68,30 +68,30 @@ export async function POST(request) {
     await supabaseAdmin.from("release_info_forms").update({ status: "rejected", confirmed_at: now, confirmed_by_name: me.name || null, updated_at: now }).eq("id", id);
     return NextResponse.json({ ok: true }, { headers: noStore });
   }
-  // confirm: fill EMPTY release fields only
+  // confirm: fill EMPTY release fields only. Round 778: the same plan is shown by action "preview" (nothing written) so AR sees what will be filled before confirming.
   const a = row.answers || {};
   const { data: rel } = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, label, single_album_ep").eq("id", row.release_id).maybeSingle();
-  const upd = {}; const filled = [];
   const empty = (v) => v == null || String(v).trim() === "";
+  const upd = {}; const filled = []; const items = [];   // items: { key, label, form, current, fill }
+  const note = [];
   if (rel) {
-    if (empty(rel.genre) && a.genres?.[0]) { upd.genre = a.genres[0]; filled.push("genre"); }
-    if (empty(rel.release_date) && a.release_date) { upd.release_date = a.release_date; filled.push("release_date"); }
-    if (empty(rel.release_time) && a.release_time) { upd.release_time = a.release_time; filled.push("release_time"); }
-    if (empty(rel.label) && a.label) {   // the label as the Labels list spells it (a typed "ABC" finds "HĐ - ABC"); free text like "Independent" is kept as typed
-      let nm = a.label;
-      try { const ex = await findExistingLabel(supabaseAdmin, a.label); if (ex?.label_name) nm = ex.label_name; } catch (e) { /* keep typed */ }
-      upd.label = nm; filled.push("label");
-    }
-    if (empty(rel.publishing_composer) && a.composer) { upd.publishing_composer = a.composer; filled.push("publishing_composer"); }
-    if (Object.keys(upd).length) {
-      const { error } = await supabaseAdmin.from("releases").update(upd).eq("id", rel.id);
-      if (error) return bad("Không ghi được vào sản phẩm: " + error.message, 500);
-    }
+    const want = async (key, label, formVal, cur, resolve) => {
+      if (empty(formVal)) return;
+      if (!empty(cur)) { items.push({ key, label, form: String(formVal), current: String(cur), fill: false }); return; }
+      let val = formVal; if (resolve) { try { val = await resolve(formVal); } catch (e) { /* keep typed */ } }
+      upd[key] = val; filled.push(key); items.push({ key, label, form: String(val), current: "", fill: true });
+    };
+    await want("genre", "Thể loại (genre)", a.genres?.[0], rel.genre);
+    await want("release_date", "Ngày phát hành", a.release_date, rel.release_date);
+    await want("release_time", "Giờ phát hành", a.release_time, rel.release_time);
+    // the label as the Labels list spells it (a typed "ABC" finds "HĐ - ABC"); free text like "Independent" is kept as typed
+    await want("label", "Label", a.label, rel.label, async (v) => { const ex = await findExistingLabel(supabaseAdmin, v); return ex?.label_name || v; });
+    await want("publishing_composer", "Nhạc sĩ sáng tác (publishing composer)", a.composer, rel.publishing_composer);
   }
   // Round 709 — EP / Album: the tracklist the artist typed goes into the product's tracks (release_tracks). Never overwrites: no tracks yet -> add them;
   // tracks already there -> only fill an EMPTY main / feature artist on a track with the same name; tracks that do not match are left alone.
-  const note = [];
   const formTracks = (Array.isArray(a.tracks) ? a.tracks : []).map((t) => (typeof t === "string" ? { title: t } : t || {})).filter((t) => String(t.title || "").trim());
+  let trackPlan = null;   // { mode: "insert", rows } | { mode: "fill", fills: [{id, name, u}], miss }
   if (rel && (a.release_type === "EP" || a.release_type === "Album") && formTracks.length) {
     if (!rel.single_album_ep || rel.single_album_ep === "Single") note.push(`tracklist not copied (product is set as ${rel.single_album_ep || "empty"}, form says ${a.release_type})`);
     else {
@@ -99,23 +99,37 @@ export async function POST(request) {
       if (terr) note.push("tracks not written: " + terr.message);
       else if (!have || !have.length) {
         const rows = formTracks.slice(0, 40).map((t, i) => ({ release_id: rel.id, sort_order: i + 1, track_name: String(t.title).trim().slice(0, 200), main_artist: String(t.performer || "").trim() || null, feature_artist: String(t.featuring || "").trim() || null }));
-        const { error: ierr } = await supabaseAdmin.from("release_tracks").insert(rows);
-        if (ierr) note.push("tracks not written: " + ierr.message); else filled.push(`${rows.length} tracks`);
+        trackPlan = { mode: "insert", rows };
+        items.push({ key: "tracks", label: `Tracklist (${a.release_type})`, form: rows.map((r, i) => `${i + 1}. ${r.track_name}`).join(" · "), current: "", fill: true });
       } else {
         const norm = (x) => String(x || "").trim().toLowerCase();
-        let n = 0, miss = 0;
+        const fills = []; let miss = 0;
         for (const t of formTracks) {
           const m = have.find((h) => norm(h.track_name) === norm(t.title));
           if (!m) { miss += 1; continue; }
           const u = {};
           if (empty(m.main_artist) && String(t.performer || "").trim()) u.main_artist = String(t.performer).trim();
           if (empty(m.feature_artist) && String(t.featuring || "").trim()) u.feature_artist = String(t.featuring).trim();
-          if (Object.keys(u).length) { const { error: uerr } = await supabaseAdmin.from("release_tracks").update(u).eq("id", m.id); if (!uerr) n += 1; }
+          if (Object.keys(u).length) fills.push({ id: m.id, name: m.track_name, u });
         }
-        if (n) filled.push(`artists on ${n} track(s)`);
+        trackPlan = { mode: "fill", fills, miss };
+        fills.forEach((f) => items.push({ key: "track:" + f.id, label: `Track “${f.name}”`, form: Object.entries(f.u).map(([k, v]) => `${k === "main_artist" ? "main" : "feature"}: ${v}`).join(" · "), current: "", fill: true }));
         if (miss) note.push(`${miss} track name(s) not found on the product, left alone`);
       }
     }
+  }
+  if (b.action === "preview") return NextResponse.json({ ok: true, items, note, product: rel ? { id: rel.id } : null }, { headers: noStore });
+  if (Object.keys(upd).length) {
+    const { error } = await supabaseAdmin.from("releases").update(upd).eq("id", rel.id);
+    if (error) return bad("Không ghi được vào sản phẩm: " + error.message, 500);
+  }
+  if (trackPlan?.mode === "insert") {
+    const { error: ierr } = await supabaseAdmin.from("release_tracks").insert(trackPlan.rows);
+    if (ierr) note.push("tracks not written: " + ierr.message); else filled.push(`${trackPlan.rows.length} tracks`);
+  } else if (trackPlan?.mode === "fill") {
+    let n = 0;
+    for (const f of trackPlan.fills) { const { error: uerr } = await supabaseAdmin.from("release_tracks").update(f.u).eq("id", f.id); if (!uerr) n += 1; }
+    if (n) filled.push(`artists on ${n} track(s)`);
   }
   await supabaseAdmin.from("release_info_forms").update({ status: "confirmed", confirmed_at: now, confirmed_by_name: me.name || null, updated_at: now }).eq("id", id);
   return NextResponse.json({ ok: true, filled, note }, { headers: noStore });
