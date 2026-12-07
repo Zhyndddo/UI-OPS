@@ -925,7 +925,7 @@ export default function NewReleasePage() {
       await supabase.from("release_tracks").insert(
         trackRows
           .filter((t) => (t.track_name || "").trim())
-          .map((t, i) => ({ release_id: data.id, sort_order: i + 1, track_name: t.track_name, main_artist: t.main_artist || null, feature_artist: t.feature_artist || null }))
+          .map((t, i) => ({ release_id: data.id, sort_order: i + 1, track_name: t.track_name, main_artist: t.main_artist || null, feature_artist: t.feature_artist || null, ...Object.fromEntries(["composer", "lyricist", "producer", "mixer"].filter((k) => (t[k] || "").trim()).map((k) => [k, t[k].trim()])) }))
       );
     }
 
@@ -1228,6 +1228,15 @@ export default function NewReleasePage() {
                     >
                       ✕
                     </button>
+                    {/* Round 768: optional per-track credits */}
+                    <details style={{ gridColumn: "2 / -1" }} open={!!(t.composer || t.lyricist || t.producer || t.mixer)}>
+                      <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--text-faint)" }}>Credits (optional): composer · lyricist · producer · mixer</summary>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, marginTop: 6 }}>
+                        {[["composer", "Composer"], ["lyricist", "Lyricist"], ["producer", "Producer"], ["mixer", "Mixer"]].map(([k, lb]) => (
+                          <input key={k} className={styles.input} placeholder={lb} value={t[k] || ""} onChange={(e) => { const next = [...form.tracks]; next[i] = { ...next[i], [k]: e.target.value }; update("tracks", next); }} />
+                        ))}
+                      </div>
+                    </details>
                   </div>
                 ))}
                 <button

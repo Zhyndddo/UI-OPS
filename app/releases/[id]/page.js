@@ -3588,6 +3588,15 @@ function TracklistSection({ releaseId, showCopyright = false, onCopyrightChange 
             />
             <button onClick={() => removeTrack(t)} className={styles.btnSmall} style={{ padding: "4px 8px" }} title="Remove track">✕</button>
           </div>
+          {/* Round 768: optional per-track credits */}
+          <details style={{ marginTop: 6, paddingLeft: 58 }} open={!!(t.composer || t.lyricist || t.producer || t.mixer)}>
+            <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--text-faint)" }}>Credits (optional): composer · lyricist · producer · mixer</summary>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8, marginTop: 6 }}>
+              {[["composer", "Composer"], ["lyricist", "Lyricist"], ["producer", "Producer"], ["mixer", "Mixer"]].map(([k, lb]) => (
+                <input key={k} className={styles.input} placeholder={lb} defaultValue={t[k] || ""} onBlur={(e) => { if ((e.target.value || "") !== (t[k] || "")) updateTrack(t, k, e.target.value.trim() || null); }} />
+              ))}
+            </div>
+          </details>
           {showCopyright && (
             <div style={{ marginTop: 8, paddingLeft: 58 }}>
               <CopyrightRowStatus

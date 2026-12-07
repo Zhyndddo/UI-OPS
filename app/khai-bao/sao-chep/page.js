@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-const SENT = { vi: "Tôi xác nhận thông tin khai báo đầy đủ và chính xác thực tế", en: "Tôi xác nhận thông tin khai báo đầy đủ và chính xác thực tế" };   // the sentence is the same in every language (AR searches for it)
+const SENT = { vi: "Tôi xác nhận thông tin khai báo đầy đủ và chính xác", en: "Tôi xác nhận thông tin khai báo đầy đủ và chính xác" };   // the sentence is the same in every language (AR searches for it)
 const TXT = {
   vi: { h: "Câu xác nhận", d: "Hãy bấm Trả lời tất cả trong email, rồi dán câu này vào nội dung.", b: "Sao chép", ok: "Đã sao chép ✓", manual: "Không sao chép tự động được — hãy bôi đen câu trên và nhấn Ctrl/Cmd + C." },
   en: { h: "Confirmation sentence", d: "Press Reply all in the email, then paste this sentence as your message.", b: "Copy", ok: "Copied ✓", manual: "Automatic copy is unavailable — select the sentence above and press Ctrl/Cmd + C." },

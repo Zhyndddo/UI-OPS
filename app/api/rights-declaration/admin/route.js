@@ -154,15 +154,27 @@ export async function POST(request) {
     const realDate = date !== "2026-12-31";
     const kind = ["Single", "EP", "Album"].includes(body.single_album_ep) ? body.single_album_ep : "Single";
     const { data: rel, error } = await supabaseAdmin.from("releases").insert({
-      title, main_artist: main, release_date: date, release_time: "19:00", label: label || main, release_category: "New Release", single_album_ep: kind,
+      title, main_artist: main, release_date: date, release_time: /^\d{2}:\d{2}$/.test(body.release_time || "") ? body.release_time : "19:00", label: label || main, release_category: "New Release", single_album_ep: kind,
       gate_goi_ho_tro_truyen_thong: "update", created_by_profile_id: me.id,
     }).select("id, did, title, main_artist, release_date").single();
     if (error || !rel) return NextResponse.json({ error: error?.message || "Không tạo được product." }, { status: 500, headers: noStore });
+    let nTracks = 0;   // EP / Album: tracklist from the artist's form goes into release_tracks
+    if (kind !== "Single" && Array.isArray(body.tracks)) {
+      const rows = body.tracks.map((t) => ({ track_name: String(t?.track_name || "").trim().slice(0, 200), main_artist: String(t?.main_artist || "").trim().slice(0, 200) || null, feature_artist: String(t?.feature_artist || "").trim().slice(0, 200) || null, ...Object.fromEntries(["composer", "lyricist", "producer", "mixer"].map((k) => [k, String(t?.[k] || "").trim().slice(0, 200) || null])) })).filter((t) => t.track_name).slice(0, 60).map((t, i) => ({ release_id: rel.id, sort_order: i + 1, ...t }));
+      if (rows.length) {
+        let { error: te } = await supabaseAdmin.from("release_tracks").insert(rows);
+        if (te) {   // Round 768 SQL not run yet: retry without the credit columns
+          const plain = rows.map(({ composer: _c, lyricist: _l, producer: _p, mixer: _m, ...r }) => r);
+          ({ error: te } = await supabaseAdmin.from("release_tracks").insert(plain));
+        }
+        if (!te) nTracks = rows.length; else console.error("[rights-admin] tracks:", te.message);
+      }
+    }
     try { await supabaseAdmin.from("audit_log").insert({ actor: me.id, action: "create", entity: "release", entity_id: rel.id, field: "via", after_val: "Rights declaration board (confirm popup)" }); } catch (e) { /* best-effort */ }
-    let folder = "";
-    if (realDate) { try { const f = await createReleaseFolder(supabaseAdmin, rel.id); folder = f.ok ? "" : (f.error || "Chưa tạo được folder Drive"); } catch (e) { folder = "Chưa tạo được folder Drive"; } }
+    let folder = realDate ? "" : "skipped";   // "" = created, "skipped" = no date, anything else = the error
+    if (realDate) { try { const f = await createReleaseFolder(supabaseAdmin, rel.id); folder = f.ok ? "" : (f.error || "lỗi không rõ"); } catch (e) { folder = e.message || "lỗi không rõ"; } }
     await lg("release_created", { detail: { release_id: rel.id, did: rel.did } });
-    return NextResponse.json({ ok: true, release: rel, folderNote: folder, noDate: !realDate }, { headers: noStore });
+    return NextResponse.json({ ok: true, release: rel, tracks: nTracks, folderNote: folder, folderUrl: folder === "" ? (await supabaseAdmin.from("releases").select("drive_link").eq("id", rel.id).maybeSingle()).data?.drive_link || "" : "", noDate: !realDate }, { headers: noStore });
   }
   if (body.action === "map_label") {   // Round 716 — a declaration whose song could not be matched: AR must match the label typed on the form to a real label
     const name = String(body.label || "").trim().slice(0, 120);
