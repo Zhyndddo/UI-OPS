@@ -229,6 +229,7 @@ export async function POST(request) {
     const { data: rel, error } = await supabaseAdmin.from("releases").insert({
       title, main_artist: main, release_date: date, release_time: /^\d{2}:\d{2}$/.test(body.release_time || "") ? body.release_time : "19:00", label: label || main, release_category: "New Release", single_album_ep: kind,
       gate_goi_ho_tro_truyen_thong: "update", created_by_profile_id: me.id,
+      ...(String(row?.composer || "").trim() ? { publishing_composer: String(row.composer).trim().slice(0, 200) } : {}), ...(String(row?.producer || "").trim() ? { credit_producer: String(row.producer).trim().slice(0, 200) } : {}), ...(String(row?.mixer || "").trim() ? { credit_mixer: String(row.mixer).trim().slice(0, 200) } : {}),   // Round 783 — credits from the ticket
     }).select("id, did, title, main_artist, release_date").single();
     if (error || !rel) return NextResponse.json({ error: error?.message || "Không tạo được product." }, { status: 500, headers: noStore });
     let nTracks = 0;   // EP / Album: tracklist from the artist's form goes into release_tracks
@@ -308,12 +309,13 @@ export async function POST(request) {
     const relId = row.release_id;
     const { data: lgRow } = await supabaseAdmin.from("rights_declaration_log").select("detail").eq("declaration_id", row.id).eq("action", "confirmed").order("created_at", { ascending: false }).limit(1);
     const snap = lgRow?.[0]?.detail?.snapshot || null;
-    const { data: rel } = await supabaseAdmin.from("releases").select("id, copyright_checklist, rights_declaration").eq("id", relId).maybeSingle();
+    const { data: rel } = await supabaseAdmin.from("releases").select("id, copyright_checklist, rights_declaration, publishing_composer, credit_producer, credit_mixer").eq("id", relId).maybeSingle();
     const notes = [];
     if (rel) {
       const patch = {};
       if (rel.rights_declaration?.declaration_id === row.id) patch.rights_declaration = snap ? snap.decl_before : null;
       if (snap) patch.copyright_checklist = snap.checklist_before;
+      if (snap?.credits) for (const [col, v] of Object.entries(snap.credits)) { if (rel[col] === v) patch[col] = null; }   // Round 783 — clear a credit this confirm filled, unless someone changed it since
       else if (rel.copyright_checklist && typeof rel.copyright_checklist === "object") {   // older confirm without a snapshot: clear only what this declaration would have written (best effort)
         const cl = JSON.parse(JSON.stringify(rel.copyright_checklist));
         for (const r of RIGHTS) {
@@ -356,7 +358,7 @@ export async function POST(request) {
   if (["sent", "declined"].includes(row.sign_status)) return NextResponse.json({ error: row.sign_status === "declined" ? "Chủ sở hữu quyền đã từ chối — không thể xác nhận." : "Chủ sở hữu quyền chưa xác nhận. Chờ họ xác nhận (hoặc bấm Gửi lại link) rồi xác nhận." }, { status: 400, headers: noStore });
   const releaseId = body.release_id || row.release_id;
   if (!releaseId) return NextResponse.json({ error: "Pick the product first." }, { status: 400, headers: noStore });
-  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, copyright_checklist, rights_declaration").eq("id", releaseId).maybeSingle();
+  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, copyright_checklist, rights_declaration, publishing_composer, credit_producer, credit_mixer").eq("id", releaseId).maybeSingle();
   if (!rel) return NextResponse.json({ error: "Product not found." }, { status: 404, headers: noStore });
 
   const now = new Date().toISOString();
@@ -365,7 +367,14 @@ export async function POST(request) {
   // Copyright checklist (Q1 master / Q2 vocal / Q3 author): fill EMPTY fields only — never overwrite what AR already entered.
   const snap = { release_id: rel.id, checklist_before: rel.copyright_checklist ?? null, decl_before: rel.rights_declaration ?? null, info_created: false };   // Round 778: lets "undo confirm" put everything back
   const cl = fillChecklist(rel.copyright_checklist, row, day);
-  const { error } = await supabaseAdmin.from("releases").update({ rights_declaration: decl, copyright_checklist: cl }).eq("id", rel.id);
+  // Round 783 — credits from the ticket (Composer / Producer / Mixer): fill ONLY the product boxes that are still empty
+  const credits = {};
+  for (const [col, val] of [["publishing_composer", row.composer], ["credit_producer", row.producer], ["credit_mixer", row.mixer]]) {
+    const v = String(val || "").trim().slice(0, 200);
+    if (v && !String(rel[col] || "").trim()) credits[col] = v;
+  }
+  snap.credits = credits;
+  const { error } = await supabaseAdmin.from("releases").update({ rights_declaration: decl, copyright_checklist: cl, ...credits }).eq("id", rel.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
   await supabaseAdmin.from("rights_declarations").update({ status: "confirmed", release_id: rel.id, confirmed_by: me.id, confirmed_at: now }).eq("id", row.id);
   // Round 699 — handout info sent from the blank form (song was not linked yet): now it belongs to this product. Never overwrites a handout the product already has.
