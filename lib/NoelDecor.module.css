@@ -63,6 +63,8 @@
 [data-mode="off"] .gift { pointer-events: auto; cursor: pointer; transition-delay: 0s; }
 [data-mode="off"] .scene, [data-mode="off"] .house { display: none; }
 .giftB { transform: translateX(calc(var(--gx) * -1)) scale(calc(0.75 * var(--k))) !important; pointer-events: auto !important; cursor: pointer; transition: transform 0.3s; animation: noelGiftB 0.5s ease-out; }
+.giftC { transform: translateX(calc(var(--gx) * 1.55)) scale(calc(0.75 * var(--k))) !important; pointer-events: auto !important; cursor: pointer; transition: transform 0.3s; }
+.giftC:hover { transform: translateX(calc(var(--gx) * 1.55)) scale(calc(0.95 * var(--k))) !important; }
 .giftB:hover { transform: translateX(calc(var(--gx) * -1)) scale(calc(0.95 * var(--k))) !important; }
 [data-mode="off"] .giftB, [data-mode="folding"] .giftB { transform: translateX(calc(var(--gx) * -1 + 8px)) scale(calc(1 * var(--k))) !important; }
 @keyframes noelGiftB { 0% { transform: translateX(calc(var(--gx) * -1)) scale(calc(1.3 * var(--k))) rotate(-8deg); } 100% { transform: translateX(calc(var(--gx) * -1)) scale(calc(0.75 * var(--k))); } }

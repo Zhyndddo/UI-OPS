@@ -7,6 +7,8 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../lib/supabaseAdmin";
 import { isAdminOrAbove } from "../../../lib/permissions";
+import { postNotice } from "../../../lib/tgNotice";
+import { santaTelegramHtml } from "../../../lib/noelAnnouncement";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -109,6 +111,12 @@ export async function POST(request) {
     if (w.photo_path) await supabaseAdmin.storage.from(BUCKET).remove([w.photo_path]);
     const { error } = await supabaseAdmin.from("noel_wishes").delete().eq("id", w.id);
     return error ? bad(error.message, 500) : NextResponse.json({ ok: true }, { headers: noStore });
+  }
+  if (b.action === "announce") {   // Round 782 — Secret Santa announcement to Telegram (admin+, pressed on purpose)
+    if (!isAdminOrAbove(caller)) return bad("Admins only.", 403);
+    const txt = String(b.text || "").trim().slice(0, 3500);
+    const r = await postNotice("secret_santa", santaTelegramHtml(txt));
+    return r.ok ? NextResponse.json({ ok: true, sent: r.sent }, { headers: noStore }) : bad(r.error || "Không gửi được lên Telegram.", 502);
   }
   if (b.action === "reset") {
     if (!isAdminOrAbove(caller)) return bad("Admins only.", 403);
