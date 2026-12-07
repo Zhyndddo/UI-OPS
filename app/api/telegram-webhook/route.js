@@ -18,6 +18,7 @@ import { captureTags, handleTagPick, loadTags, renderTagBlock } from "../../../l
 import { askFriday, helpHtml } from "../../../lib/tgAsk";
 import { teamHtml, matchSegment, listSegments, segmentOfProfile } from "../../../lib/tgTeams";
 import { handleReminder } from "../../../lib/tgRemind";
+import { handleChecklistCb } from "../../../lib/productChecklist";
 import { handleTicketCb, handleDone, DONE_RE } from "../../../lib/tgInbox";
 import { sendPaged, handlePageCb } from "../../../lib/tgPages";
 import { askAndLog, handleAskCb, missesHtml } from "../../../lib/tgAskLog";
@@ -92,7 +93,7 @@ export async function POST(request) {
     const cb = update.callback_query, tg = (method, body) => fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     try {
       const data = String(cb.data || "");   // Round 625 # song tag buttons (tp:/tx:), Round 630 reminder buttons (rm:)
-      const res = !supabaseAdmin ? { answer: "Chưa cấu hình." } : data.startsWith("pg:") ? await handlePageCb(supabaseAdmin, token, cb) : data.startsWith("rc:") ? await handleRecapCb(supabaseAdmin, token, cb) : /^(ak|fb|ck):/.test(data) ? await handleAskCb(supabaseAdmin, cb, linkedProfile) : /^t[px]:/.test(data) ? await handleTagPick(supabaseAdmin, cb, linkedProfile) : data.startsWith("rm:") ? await handleReminder(supabaseAdmin, cb, linkedProfile) : data.startsWith("ua:") ? await handleUploadAsk(supabaseAdmin, cb, linkedProfile) : data.startsWith("cr:") ? await handleCreateCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tk:") ? await handleTicketCb(supabaseAdmin, cb, linkedProfile) : /^w[tx]:/.test(data) ? await handleWatchCb(supabaseAdmin, cb, linkedProfile) : await handleDecision(supabaseAdmin, cb, linkedProfile);
+      const res = !supabaseAdmin ? { answer: "Chưa cấu hình." } : data.startsWith("pg:") ? await handlePageCb(supabaseAdmin, token, cb) : data.startsWith("rc:") ? await handleRecapCb(supabaseAdmin, token, cb) : data.startsWith("pc:") ? await handleChecklistCb(supabaseAdmin, cb) : /^(ak|fb|ck):/.test(data) ? await handleAskCb(supabaseAdmin, cb, linkedProfile) : /^t[px]:/.test(data) ? await handleTagPick(supabaseAdmin, cb, linkedProfile) : data.startsWith("rm:") ? await handleReminder(supabaseAdmin, cb, linkedProfile) : data.startsWith("ua:") ? await handleUploadAsk(supabaseAdmin, cb, linkedProfile) : data.startsWith("cr:") ? await handleCreateCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tk:") ? await handleTicketCb(supabaseAdmin, cb, linkedProfile) : /^w[tx]:/.test(data) ? await handleWatchCb(supabaseAdmin, cb, linkedProfile) : await handleDecision(supabaseAdmin, cb, linkedProfile);
       await tg("answerCallbackQuery", { callback_query_id: cb.id, text: res.answer });
       if (res.clearButtons && cb.message) await tg("editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
       if (res.markup && cb.message) await tg("editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: res.markup });

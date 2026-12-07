@@ -1,0 +1,37 @@
+// Round 783 — POST { type: "upload_sent" | "media_booking", releaseId, ticketId?, variant? } (signed-in staff) -> { ok, skipped? }
+// Posts the team-action notice to its own Telegram group (env TELEGRAM_NOTICE_UPLOAD_SENT / TELEGRAM_NOTICE_MEDIA_BOOKING). Best effort; the page never waits on it.
+import { NextResponse } from "next/server";
+import { supabaseAdmin, getCallerProfile } from "../../../lib/supabaseAdmin";
+import { postNotice, noticeRoutes } from "../../../lib/tgNotice";
+import { uploadSentText, mediaBookingText } from "../../../lib/teamNotices";
+
+export const maxDuration = 30;
+export const dynamic = "force-dynamic";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TYPES = { upload_sent: "upload_sent", media_booking: "media_booking" };
+
+export async function POST(request) {
+  if (!supabaseAdmin) return NextResponse.json({ ok: false, error: "Server not configured." }, { status: 500 });
+  const caller = await getCallerProfile(request);
+  if (!caller) return NextResponse.json({ ok: false, error: "Not signed in." }, { status: 401 });
+  let b = null; try { b = await request.json(); } catch { /* below */ }
+  const type = TYPES[b?.type];
+  const releaseId = String(b?.releaseId || "");
+  if (!type || !UUID.test(releaseId)) return NextResponse.json({ ok: false, error: "Bad request." }, { status: 400 });
+  if (!noticeRoutes(type).length) return NextResponse.json({ ok: true, skipped: "no Telegram route set for this notice" });
+  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, release_date, release_time").eq("id", releaseId).maybeSingle();
+  if (!rel) return NextResponse.json({ ok: false, error: "Release not found." }, { status: 404 });
+  const sender = caller.name || caller.email || "";
+  let text;
+  if (type === "upload_sent") text = uploadSentText(rel, sender);
+  else {
+    let ticketId = UUID.test(String(b?.ticketId || "")) ? String(b.ticketId) : "";
+    if (!ticketId && rel.did) {
+      const { data: tab } = await supabaseAdmin.from("ticket_tabs").select("id").eq("key", "media_booking").maybeSingle();
+      if (tab) { const { data: t } = await supabaseAdmin.from("tickets").select("id").eq("tab_id", tab.id).eq("data->>releaseId", rel.did).is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle(); ticketId = t?.id || ""; }
+    }
+    text = mediaBookingText(rel, ticketId, String(b?.variant || "new"), sender);
+  }
+  const r = await postNotice(type, text, { onlyIfRouted: true });
+  return NextResponse.json(r.ok ? { ok: true, sent: r.sent } : { ok: false, error: r.error }, { status: r.ok ? 200 : 502 });
+}

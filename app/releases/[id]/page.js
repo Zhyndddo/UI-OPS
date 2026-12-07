@@ -1,6 +1,7 @@
 "use client";
 
 import AppShell from "../../../lib/AppShell";
+import { notifyTeam } from "../../../lib/teamNoticeClient";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -1335,6 +1336,7 @@ export default function ReleaseDetailPage() {
     setRelease((r) => ({ ...r, ...patch }));
 
     await sendPackageTicket();
+    notifyTeam("upload_sent", { releaseId: String(id) });   // Round 783 — notice to the OPS group (env TELEGRAM_NOTICE_UPLOAD_SENT)
 
     // Round 738 — optional: also post the upload request to the Telegram Upload group (tags Hiếu, Tâm)
     if (notifyGroup) {
@@ -1439,6 +1441,7 @@ export default function ReleaseDetailPage() {
         p_link: "/tickets/media-booking",
         p_ticket_id: freshTicket.id,
       });
+      notifyTeam("media_booking", { releaseId: String(id), ticketId: freshTicket.id, variant: hasFeedback ? "feedback" : "resend" });   // Round 783 — Marketing group
       return;
     }
 
@@ -1473,7 +1476,7 @@ export default function ReleaseDetailPage() {
       }
       setMediaBookingTicket(created);
       // Round 281 — audit log / requester attribution
-      if (created) logTicketCreate({ actor: profile?.id, ticketId: created.id });
+      if (created) { logTicketCreate({ actor: profile?.id, ticketId: created.id }); notifyTeam("media_booking", { releaseId: String(id), ticketId: created.id, variant: "new" }); }   // Round 783
     }
     setHasMediaBookingTicket(true);
 
@@ -1684,6 +1687,7 @@ export default function ReleaseDetailPage() {
           p_link: "/tickets/media-booking",
           p_ticket_id: existing.id,
         });
+        notifyTeam("media_booking", { releaseId: String(id), ticketId: existing.id, variant: "int_update" });   // Round 783
       } else {
         const { data: created } = await supabase
           .from("tickets")
@@ -1701,6 +1705,7 @@ export default function ReleaseDetailPage() {
           setMediaBookingTicket(created);
           // Round 281 — audit log / requester attribution
           logTicketCreate({ actor: profile?.id, ticketId: created.id });
+          notifyTeam("media_booking", { releaseId: String(id), ticketId: created.id, variant: "int_new" });   // Round 783
         }
         setHasMediaBookingTicket(true);
       }

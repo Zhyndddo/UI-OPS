@@ -6,6 +6,7 @@ import { telegramConfigured } from "../../../../lib/telegram";
 import { flushOutbox } from "../../../../lib/tgOutbox";
 import { pushAssignments } from "../../../../lib/tgInbox";
 import { tickRemind, tickWatch } from "../../../../lib/tgPlanner";
+import { tickProductChecklists, dailyOverdueReminder } from "../../../../lib/productChecklist";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export async function GET(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500 });
   if (!telegramConfigured()) return NextResponse.json({ skipped: "Telegram not configured." });
   const out = {};
-  for (const [k, fn] of [["remind", tickRemind], ["assign", pushAssignments], ["watch", tickWatch], ["outbox", flushOutbox]]) {
+  for (const [k, fn] of [["remind", tickRemind], ["assign", pushAssignments], ["watch", tickWatch], ["outbox", flushOutbox], ["checklist", tickProductChecklists], ["overdue", dailyOverdueReminder]]) {
     try { out[k] = await fn(supabaseAdmin); } catch (e) { out[k] = { error: e.message }; }
   }
   return NextResponse.json(out);

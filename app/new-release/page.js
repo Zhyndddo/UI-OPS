@@ -1,6 +1,7 @@
 "use client";
 
 import AppShell from "../../lib/AppShell";
+import { notifyTeam } from "../../lib/teamNoticeClient";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
@@ -902,6 +903,7 @@ export default function NewReleasePage() {
         }
         await supabase.from("releases").update({ requested: true, link_lbm_source: uploadSourceRef.current || null }).eq("id", data.id);
       }
+      notifyTeam("upload_sent", { releaseId: data.id }, 4000);   // Round 783 — OPS group (delay: the Drive folder link may not be saved yet)
       const { data: mbTab } = await supabase.from("ticket_tabs").select("id, default_status").eq("key", "media_booking").single();
       if (mbTab) {
         const { data: mbCreated, error: mbErr } = await supabase.from("tickets").insert({
@@ -913,7 +915,7 @@ export default function NewReleasePage() {
           requester_profile_id: profile?.id || null,
         }).select("id").single();
         if (!mbErr) {
-          if (mbCreated) logTicketCreate({ actor: profile?.id, ticketId: mbCreated.id });
+          if (mbCreated) { logTicketCreate({ actor: profile?.id, ticketId: mbCreated.id }); notifyTeam("media_booking", { releaseId: data.id, ticketId: mbCreated.id, variant: "new" }); }   // Round 783
           const pkgPatch = { package_ticket_sent: true };
           if (data.project_type === "BRIEF & DATA") pkgPatch.project_type = "SENT TO MARKETING";
           await supabase.from("releases").update(pkgPatch).eq("id", data.id);
