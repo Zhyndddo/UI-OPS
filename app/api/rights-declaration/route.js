@@ -20,6 +20,7 @@ import { cleanReleaseInfo } from "../../../lib/releaseInfoForm";
 import { infoFileName } from "../../../lib/releaseInfoDocs";
 import { logAndNotifyDeclaration } from "../../../lib/tgFormNotice";
 import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder } from "../../../lib/releaseDriveFolder";
+import { runLinkIntake, linkNoticeLines } from "../../../lib/linkIntake";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -406,14 +407,24 @@ export async function POST(request) {
     } catch (e) { console.error("[rights-declaration] old-email notice failed:", e.message); return false; }
   };
   const uploadP = uploadDrive();
-  const [pdfUrl, emailed, holderMailed] = await Promise.all([uploadP, sendMail(), sendHolder(), sendOld()]);
+  // Round 781 — Drive links the partner typed are copied into the submission folder; other hosts are flagged in the Telegram notice (download by hand)
+  const linkP = (async () => {
+    if (!info) return null;
+    try {
+      let target = null;
+      if (rel) { const p = await resolveReleasePath(supabaseAdmin, rel.id); if (p?.ok) target = p.path; }
+      else if (inboxKey) target = { inboxKey };
+      return await runLinkIntake(info, target);
+    } catch (e) { console.error("[rights-declaration] link intake failed:", e.message); return null; }
+  })();
+  const [pdfUrl, emailed, holderMailed, linkRes] = await Promise.all([uploadP, sendMail(), sendHolder(), sendOld(), linkP]).then((r) => [r[0], r[1], r[2], r[4]]);
   const upd = { ...(pdfUrl ? { pdf_url: pdfUrl } : {}), ...(tkt?.id ? { ticket_id: tkt.id } : {}), ...(infoPdfUrl && infoDraft ? { info: { ...infoDraft, _pdf_url: infoPdfUrl } } : {}) };
   if (Object.keys(upd).length) await supabaseAdmin.from("rights_declarations").update(upd).eq("id", id);
   try {   // Round 727: Excel log row + Friday message in the AR group topic (best effort)
     await logAndNotifyDeclaration({
       id, title: d.song_title, performer: d.performer, composer: d.composer, type: info?.release_type || rel?.single_album_ep || "", releaseDate: info?.release_date || rel?.release_date || "",
       label: info?.label || "", sender: d.signer_name, role: d.signer_role || "", email: d.contact_email || "", owned: logRightsText(d.owned), licensed: logRightsText(d.licensed, d.licensed_until), proof: d.proof || "", replaced: replaced ? "có" : "",
-      pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "", inboxKey: inboxKey || "", did: rel?.did || "",
+      pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "", inboxKey: inboxKey || "", did: rel?.did || "", linkLines: linkNoticeLines(linkRes),
       agreed: (() => { const a = au?.agreements; if (!a) return ""; const y = (v) => (v ? "có" : "KHÔNG"); return `thiết bị: ${y(a.consent)}; cam kết: ${y(a.truth)}; điều khoản: ${y(a.terms)}; quy định AI: ${y(a.ai_policy)}${a.form_lang ? " | " + a.form_lang : ""}`; })(),
     });
   } catch (e) { console.error("[rights-declaration] notice failed:", e.message); }
