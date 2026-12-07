@@ -413,7 +413,7 @@ export async function POST(request) {
     await logAndNotifyDeclaration({
       id, title: d.song_title, performer: d.performer, composer: d.composer, type: info?.release_type || rel?.single_album_ep || "", releaseDate: info?.release_date || rel?.release_date || "",
       label: info?.label || "", sender: d.signer_name, role: d.signer_role || "", email: d.contact_email || "", owned: logRightsText(d.owned), licensed: logRightsText(d.licensed, d.licensed_until), proof: d.proof || "", replaced: replaced ? "có" : "",
-      pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "", did: rel?.did || "",
+      pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "", inboxKey: inboxKey || "", did: rel?.did || "",
       agreed: (() => { const a = au?.agreements; if (!a) return ""; const y = (v) => (v ? "có" : "KHÔNG"); return `thiết bị: ${y(a.consent)}; cam kết: ${y(a.truth)}; điều khoản: ${y(a.terms)}; quy định AI: ${y(a.ai_policy)}${a.form_lang ? " | " + a.form_lang : ""}`; })(),
     });
   } catch (e) { console.error("[rights-declaration] notice failed:", e.message); }

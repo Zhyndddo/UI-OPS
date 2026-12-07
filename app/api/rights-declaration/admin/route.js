@@ -11,6 +11,7 @@ import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
 import { makeRightsToken } from "../../../../lib/rightsToken";
 import { RIGHTS } from "../../../../lib/rightsForm";
 import { rightsMailer } from "../../../../lib/mailer";
+import { buildRightsMailDraft } from "../../../../lib/rightsEmail";
 import { makeHolderLink, sendHolderMail, siteOrigin } from "../../../../lib/rightsHolder";
 import { textKey, artistKeyOf, maskEmail } from "../../../../lib/rightsKey";
 import { logRights, setRightsTicketStatus } from "../../../../lib/rightsLog";
@@ -98,7 +99,8 @@ export async function GET(request) {
   const list = q.get("list") || "pending";
   const text = (q.get("q") || "").trim().replace(/[%,()]/g, " ").slice(0, 80);
   let query = supabaseAdmin.from("rights_declarations").select("*").order("created_at", { ascending: false }).limit(200);
-  if (list !== "all") query = query.eq("status", list);
+  if (q.get("id") && /^[0-9a-f-]{36}$/i.test(q.get("id"))) query = query.eq("id", q.get("id"));   // Round 773: deep link from the Friday notice
+  else if (list !== "all") query = query.eq("status", list);
   if (text) {
     const tk = textKey(text);
     // Round 740 — a DID typed in the search also finds its declarations (via the release)
@@ -147,6 +149,18 @@ export async function POST(request) {
 
   const song_key = `${row.title_key ?? textKey(row.song_title)}|${row.artist_key ?? artistKeyOf(row.performer)}`;
   const lg = (action, extra = {}) => logRights(supabaseAdmin, { song_key, declaration_id: row.id, ticket_id: row.ticket_id, action, actor: me.name || me.id, ...extra });
+  if (body.action === "draft_email") {   // Round 773 — test the DRAFT wording: one email to a test address only (never to the artist / groups)
+    const to = String(body.to || "suong.tuyet@vieent.com").trim().toLowerCase();
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(to)) return NextResponse.json({ error: "Email nhận không hợp lệ." }, { status: 400, headers: noStore });
+    const mail = rightsMailer();
+    if (!mail) return NextResponse.json({ error: "Email chưa được cấu hình (SMTP)." }, { status: 500, headers: noStore });
+    const variant = body.variant === "updated" ? "updated" : "new";
+    const { subject, html } = buildRightsMailDraft(row.verify_audit?.agreements?.form_lang, { d: row, variant, reason: variant === "updated" ? (row.change_reason || row.replace_reason || "(lý do cập nhật mẫu)") : "", origin: siteOrigin(request) });
+    try { await mail.transport.sendMail({ from: mail.from, to, subject, html }); }
+    catch (e) { return NextResponse.json({ error: "Không gửi được: " + e.message }, { status: 500, headers: noStore }); }
+    await lg("draft_email_sent", { detail: { to, variant } });
+    return NextResponse.json({ ok: true, to }, { headers: noStore });
+  }
   if (body.action === "create_release") {   // Round 767 — no product exists yet: create it here, the DID is assigned by the DB and goes onto the ticket
     const title = String(body.title || "").trim().slice(0, 200), main = String(body.main_artist || "").trim().slice(0, 200), label = String(body.label || "").trim().slice(0, 120);
     if (title.length < 2 || !main) return NextResponse.json({ error: "Cần tên bài và nghệ sĩ chính." }, { status: 400, headers: noStore });
