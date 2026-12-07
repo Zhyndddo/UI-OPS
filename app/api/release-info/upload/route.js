@@ -15,7 +15,7 @@ const MAX_BYTES = 500 * 1024 * 1024;
 const BLOCKED_EXT = new Set(["exe", "msi", "bat", "cmd", "scr", "com", "jar", "vbs", "ps1", "dmg", "apk", "app", "pkg", "js", "html", "htm", "svg"]);
 const bad = (error, status = 400) => NextResponse.json({ error }, { status, headers: noStore });
 
-const SUB = { "files.audio": "AUDIO", "files.artwork": "ARTWORK", "files.design": "ARTWORK", "files.dsp_photo": "ARTWORK", "files.mv": "MV" };
+const SUB = { "files.audio": "AUDIO", "files.artwork": "ARTWORK", "files.design": "ARTWORK", "files.dsp_photo": "ARTWORK", "files.mv": "MV", "files.lyrics": "LYRICS" };
 function subFor(field) {
   if (SUB[field]) return SUB[field];
   if (field === "proof.image") return "LICENSE-PROOF";   // Round 735: picture of the licence / authorisation (rights section)

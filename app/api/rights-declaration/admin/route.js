@@ -2,6 +2,8 @@
 //   GET  ?link=<releaseId>        -> the public form link for that release
 //   GET  ?list=pending|confirmed|all
 //   GET  ?search=<text>           -> releases to attach a declaration to
+//   GET  ?similar=<declId>        -> products that look like the declaration's song (Round 767)
+//   POST { action: "create_release", id, title, main_artist, release_date, label, single_album_ep } -> new product (Round 767)
 //   POST { action: "confirm", id, release_id } -> writes the declaration on the release (detail page + Copyright checklist, empty fields only)
 //   POST { action: "reject" | "reopen", id }
 import { NextResponse } from "next/server";
@@ -60,6 +62,24 @@ export async function GET(request) {
     if (s.length < 2) return NextResponse.json({ releases: [] }, { headers: noStore });
     const { data } = await supabaseAdmin.from("releases").select("id, did, title, main_artist").or(`title.ilike.%${s}%,did.ilike.%${s}%,main_artist.ilike.%${s}%`).limit(15);
     return NextResponse.json({ releases: data || [] }, { headers: noStore });
+  }
+  if (q.get("similar") != null) {   // Round 767 — products that look like this declaration's song (shown in the confirm popup)
+    const { data: dr } = await supabaseAdmin.from("rights_declarations").select("song_title, performer, info").eq("id", q.get("similar")).maybeSingle();
+    if (!dr) return NextResponse.json({ releases: [] }, { headers: noStore });
+    const clean = (x) => String(x || "").replace(/[%,()_\\]/g, " ").trim().slice(0, 60);
+    const tt = clean(dr.song_title), first = clean(String(dr.performer || "").split(/[,&;]/)[0]);
+    const cols = "id, did, title, main_artist, release_date, label, single_album_ep";
+    const found = new Map();
+    const add = (rs, score) => { for (const r of rs || []) if (!found.has(r.id)) found.set(r.id, { ...r, score }); };
+    if (tt.length >= 2) {
+      add((await supabaseAdmin.from("releases").select(cols).ilike("title", tt).limit(10)).data, 3);
+      add((await supabaseAdmin.from("releases").select(cols).ilike("title", `%${tt}%`).limit(15)).data, 2);
+      const words = tt.split(/\s+/).filter((w) => w.length >= 3).slice(0, 2).join("%");
+      if (first.length >= 2 && words) add((await supabaseAdmin.from("releases").select(cols).ilike("main_artist", `%${first}%`).ilike("title", `%${words}%`).limit(10)).data, 1);
+    }
+    const norm = (x) => textKey(x || "");
+    const out = [...found.values()].map((r) => ({ ...r, score: r.score + (norm(r.title) === norm(dr.song_title) ? 2 : 0) + (first && norm(r.main_artist).includes(norm(first)) ? 1 : 0) })).sort((a, b) => b.score - a.score).slice(0, 8);
+    return NextResponse.json({ releases: out, draft: { title: dr.song_title || "", main_artist: dr.performer || "", label: dr.info?.label || "" } }, { headers: noStore });
   }
   if (q.get("labelsearch") != null) {   // Round 716 — AR matches the label typed on the form to a real label
     const s = labelSearchText(q.get("labelsearch")).replace(/[%,()]/g, " ").slice(0, 60);   // Round 725: ignore the "HĐ -" prefix
@@ -127,6 +147,23 @@ export async function POST(request) {
 
   const song_key = `${row.title_key ?? textKey(row.song_title)}|${row.artist_key ?? artistKeyOf(row.performer)}`;
   const lg = (action, extra = {}) => logRights(supabaseAdmin, { song_key, declaration_id: row.id, ticket_id: row.ticket_id, action, actor: me.name || me.id, ...extra });
+  if (body.action === "create_release") {   // Round 767 — no product exists yet: create it here, the DID is assigned by the DB and goes onto the ticket
+    const title = String(body.title || "").trim().slice(0, 200), main = String(body.main_artist || "").trim().slice(0, 200), label = String(body.label || "").trim().slice(0, 120);
+    if (title.length < 2 || !main) return NextResponse.json({ error: "Cần tên bài và nghệ sĩ chính." }, { status: 400, headers: noStore });
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(body.release_date || "") ? body.release_date : "2026-12-31";   // 2026-12-31 = the team's "no date yet" placeholder
+    const realDate = date !== "2026-12-31";
+    const kind = ["Single", "EP", "Album"].includes(body.single_album_ep) ? body.single_album_ep : "Single";
+    const { data: rel, error } = await supabaseAdmin.from("releases").insert({
+      title, main_artist: main, release_date: date, release_time: "19:00", label: label || main, release_category: "New Release", single_album_ep: kind,
+      gate_goi_ho_tro_truyen_thong: "update", created_by_profile_id: me.id,
+    }).select("id, did, title, main_artist, release_date").single();
+    if (error || !rel) return NextResponse.json({ error: error?.message || "Không tạo được product." }, { status: 500, headers: noStore });
+    try { await supabaseAdmin.from("audit_log").insert({ actor: me.id, action: "create", entity: "release", entity_id: rel.id, field: "via", after_val: "Rights declaration board (confirm popup)" }); } catch (e) { /* best-effort */ }
+    let folder = "";
+    if (realDate) { try { const f = await createReleaseFolder(supabaseAdmin, rel.id); folder = f.ok ? "" : (f.error || "Chưa tạo được folder Drive"); } catch (e) { folder = "Chưa tạo được folder Drive"; } }
+    await lg("release_created", { detail: { release_id: rel.id, did: rel.did } });
+    return NextResponse.json({ ok: true, release: rel, folderNote: folder, noDate: !realDate }, { headers: noStore });
+  }
   if (body.action === "map_label") {   // Round 716 — a declaration whose song could not be matched: AR must match the label typed on the form to a real label
     const name = String(body.label || "").trim().slice(0, 120);
     if (!name) return NextResponse.json({ error: "Chọn label." }, { status: 400, headers: noStore });
@@ -188,7 +225,7 @@ export async function POST(request) {
   if (["sent", "declined"].includes(row.sign_status)) return NextResponse.json({ error: row.sign_status === "declined" ? "Chủ sở hữu quyền đã từ chối — không thể xác nhận." : "Chủ sở hữu quyền chưa xác nhận. Chờ họ xác nhận (hoặc bấm Gửi lại link) rồi xác nhận." }, { status: 400, headers: noStore });
   const releaseId = body.release_id || row.release_id;
   if (!releaseId) return NextResponse.json({ error: "Pick the product first." }, { status: 400, headers: noStore });
-  const { data: rel } = await supabaseAdmin.from("releases").select("id, copyright_checklist").eq("id", releaseId).maybeSingle();
+  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, copyright_checklist").eq("id", releaseId).maybeSingle();
   if (!rel) return NextResponse.json({ error: "Product not found." }, { status: 404, headers: noStore });
 
   const now = new Date().toISOString();
@@ -250,7 +287,13 @@ export async function POST(request) {
       if (rp2.ok) { const { _inbox: _i, ...ans } = row.info; await callDrive({ action: "releaseCopyFile", ...rp2.path, fileId: ifid[1] || ifid[2], fileName: infoFileName(ans) + ".pdf" }, 40000); }
     } catch (e) { console.error("[rights-admin] info pdf copy failed:", e.message); }
   }
-  if (row.ticket_id) await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
+  if (row.ticket_id) {
+    try {   // Round 767 — the ticket shows which product (and DID) it was confirmed into
+      const { data: tk } = await supabaseAdmin.from("tickets").select("data").eq("id", row.ticket_id).maybeSingle();
+      if (tk) await supabaseAdmin.from("tickets").update({ data: { ...(tk.data || {}), releaseId: rel.id, did: rel.did || "" } }).eq("id", row.ticket_id);
+    } catch (e) { console.error("[rights-admin] ticket did:", e.message); }
+    await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
+  }
   await lg("confirmed", { detail: { release_id: rel.id, pdf_copied: !!pdfCopied } });
   return NextResponse.json({ ok: true, pdfCopied: !!pdfCopied }, { headers: noStore });
 }
