@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { newChallenge, readChallenge, codeMatches, sign, unsign, formHash, sha256Hex, describeUa } from "../../../lib/rightsOtp";
 import { rightsMailer } from "../../../lib/mailer";
-import { buildRightsMail, notifyEmails } from "../../../lib/rightsEmail";
+import { buildRightsMailCurrent, notifyEmails } from "../../../lib/rightsEmail";
 import { makeHolderLink, sendHolderMail, siteOrigin } from "../../../lib/rightsHolder";
 import { dropboxConfigured, sendForSignature } from "../../../lib/dropboxSign";
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
@@ -380,7 +380,7 @@ export async function POST(request) {
     const to = d.contact_email || cc.join(", ");
     if (!to || (!b64 && !ib64)) return false;
     const lang = au?.agreements?.form_lang;
-    const { subject, html } = buildRightsMail(lang, { d, replaced, reason, needsHolder, origin: siteOrigin(request) });
+    const { subject, html } = buildRightsMailCurrent(lang, { d, replaced, reason, needsHolder, origin: siteOrigin(request) });
     try {
       await mail.transport.sendMail({
         from: mail.from, replyTo: cc.length ? cc.join(", ") : mail.replyTo, to, ...(d.contact_email && cc.length ? { cc: cc.join(", ") } : {}), subject, html,
