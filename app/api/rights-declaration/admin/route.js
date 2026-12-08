@@ -135,16 +135,32 @@ const declOf = (row, at, byName) => ({
     owned: row.owned, licensed: row.licensed, licensed_until: row.licensed_until || {}, proof: row.proof, platforms: row.platforms, platforms_note: row.platforms_note,
     term: row.term, term_note: row.term_note, signer_name: row.signer_name, holder_name: row.holder_name || null, signed_pdf_url: row.signed_pdf_url || null, signed_at: row.signed_at || null, holder_confirmed: row.sign_status === "signed" && row.holder_audit ? { name: row.holder_audit.typed_name || row.holder_name, at: row.signed_at, ip: row.holder_audit.ip || null } : null, submitted_at: row.created_at, pdf_url: row.pdf_url,
 });
-function fillChecklist(base, row, day) {   // fills EMPTY cells only (never overwrites what AR typed)
+// Round 788 — also fills Owner + Contract (+ a start date for a fixed term) so the product's Copyright Checklist reads "fully declared" right after the confirm
+function ownerOf(r, row) {
+  const signer = String(row.signer_name || "").trim();
+  if (row.owned?.[r.key]) {
+    const who = r.key === "publishing" ? row.composer : r.key === "performing" ? row.performer : row.label;
+    return String(who || signer || "").trim().slice(0, 200);
+  }
+  if (row.licensed?.[r.key]) return String(row.holder_name || signer || "").trim().slice(0, 200);
+  return "";
+}
+function fillChecklist(base, row, day, iso) {   // fills EMPTY cells only (never overwrites what AR typed)
   const cl = base && typeof base === "object" ? JSON.parse(JSON.stringify(base)) : {};
+  const today = iso || new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
   for (const r of RIGHTS) {
     const e = { ...emptyEntry(), ...(cl[r.checklist] || {}) };
     if (row.owned?.[r.key] && !e.fullyHeld) e.fullyHeld = "yes";
+    if (!String(e.owner || "").trim()) e.owner = ownerOf(r, row);
+    const declared = !!(row.owned?.[r.key] || row.licensed?.[r.key]);
+    if (declared && !String(e.contract || "").trim()) {
+      const url = /^https?:\/\//i.test(row.proof || "") && row.licensed?.[r.key] ? row.proof : (row.signed_pdf_url || row.pdf_url || "");
+      if (url) e.contract = url;
+    }
     if (row.licensed?.[r.key]) {
       const until = row.licensed_until?.[r.key];
-      if (until && !e.validTo && !e.noTimeLimit) e.validTo = until;   // Thời hạn from the form -> checklist "valid to" (empty only)
+      if (until && !e.validTo && !e.noTimeLimit) { e.validTo = until; if (!e.validFrom) e.validFrom = today; }   // Thời hạn from the form -> checklist "valid to" (empty only)
       if (!e.note) e.note = `Được cấp phép bởi chủ sở hữu (khai báo form ${day})`;
-      if (!e.contract && /^https?:\/\//i.test(row.proof || "")) e.contract = row.proof;
     }
     if (row.term === "perpetual" && !e.validFrom && !e.validTo) e.noTimeLimit = true;
     cl[r.checklist] = e;
@@ -309,12 +325,13 @@ export async function POST(request) {
     const relId = row.release_id;
     const { data: lgRow } = await supabaseAdmin.from("rights_declaration_log").select("detail").eq("declaration_id", row.id).eq("action", "confirmed").order("created_at", { ascending: false }).limit(1);
     const snap = lgRow?.[0]?.detail?.snapshot || null;
-    const { data: rel } = await supabaseAdmin.from("releases").select("id, copyright_checklist, rights_declaration, publishing_composer, credit_producer, credit_mixer").eq("id", relId).maybeSingle();
+    const { data: rel } = await supabaseAdmin.from("releases").select("id, copyright_checklist, rights_declaration, rights_fully_held, publishing_composer, credit_producer, credit_mixer").eq("id", relId).maybeSingle();
     const notes = [];
     if (rel) {
       const patch = {};
       if (rel.rights_declaration?.declaration_id === row.id) patch.rights_declaration = snap ? snap.decl_before : null;
       if (snap) patch.copyright_checklist = snap.checklist_before;
+      if (snap?.fully_held_set && rel.rights_fully_held === true) patch.rights_fully_held = false;   // Round 788 — only if this confirm switched it on
       if (snap?.credits) for (const [col, v] of Object.entries(snap.credits)) { if (rel[col] === v) patch[col] = null; }   // Round 783 — clear a credit this confirm filled, unless someone changed it since
       else if (rel.copyright_checklist && typeof rel.copyright_checklist === "object") {   // older confirm without a snapshot: clear only what this declaration would have written (best effort)
         const cl = JSON.parse(JSON.stringify(rel.copyright_checklist));
@@ -358,7 +375,7 @@ export async function POST(request) {
   if (["sent", "declined"].includes(row.sign_status)) return NextResponse.json({ error: row.sign_status === "declined" ? "Chủ sở hữu quyền đã từ chối — không thể xác nhận." : "Chủ sở hữu quyền chưa xác nhận. Chờ họ xác nhận (hoặc bấm Gửi lại link) rồi xác nhận." }, { status: 400, headers: noStore });
   const releaseId = body.release_id || row.release_id;
   if (!releaseId) return NextResponse.json({ error: "Pick the product first." }, { status: 400, headers: noStore });
-  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, copyright_checklist, rights_declaration, publishing_composer, credit_producer, credit_mixer").eq("id", releaseId).maybeSingle();
+  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, copyright_checklist, rights_declaration, rights_fully_held, publishing_composer, credit_producer, credit_mixer").eq("id", releaseId).maybeSingle();
   if (!rel) return NextResponse.json({ error: "Product not found." }, { status: 404, headers: noStore });
 
   const now = new Date().toISOString();
@@ -374,7 +391,12 @@ export async function POST(request) {
     if (v && !String(rel[col] || "").trim()) credits[col] = v;
   }
   snap.credits = credits;
-  const { error } = await supabaseAdmin.from("releases").update({ rights_declaration: decl, copyright_checklist: cl, ...credits }).eq("id", rel.id);
+  // Round 788 — the product's "Fully held" switch: turned ON when this declaration says we own all three rights (never turned off here)
+  const allOwned = RIGHTS.every((r) => row.owned?.[r.key]);
+  const holdPatch = allOwned && rel.rights_fully_held === false ? { rights_fully_held: true } : {};
+  if (holdPatch.rights_fully_held) snap.fully_held_set = true;
+  let { error } = await supabaseAdmin.from("releases").update({ rights_declaration: decl, copyright_checklist: cl, ...credits, ...holdPatch }).eq("id", rel.id);
+  if (error && holdPatch.rights_fully_held && /rights_fully_held/.test(error.message)) { delete snap.fully_held_set; ({ error } = await supabaseAdmin.from("releases").update({ rights_declaration: decl, copyright_checklist: cl, ...credits }).eq("id", rel.id)); }   // column not created yet
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
   await supabaseAdmin.from("rights_declarations").update({ status: "confirmed", release_id: rel.id, confirmed_by: me.id, confirmed_at: now }).eq("id", row.id);
   // Round 699 — handout info sent from the blank form (song was not linked yet): now it belongs to this product. Never overwrites a handout the product already has.
