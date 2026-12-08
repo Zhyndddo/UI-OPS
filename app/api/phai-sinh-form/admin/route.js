@@ -105,13 +105,19 @@ export async function POST(request) {
   const todo = wanted.filter((i) => !state[i]);
   if (!todo.length) return NextResponse.json({ error: "Không còn bản nào để tạo ticket (đã tạo hoặc đã từ chối)." }, { status: 400, headers: noStore });
   const persist = (extra) => supabaseAdmin.from("phai_sinh_submissions").update({ ticket_ids: ids, payload: { ...p, _rows: state }, ...extra }).eq("id", id);
+  const startIds = ids.length;
+  const doneIdx = new Set();   // Round 789 — an album becomes ONE ticket (its songs are listed in the description)
   for (const ti of todo) {
+    if (doneIdx.has(ti)) continue;
     const t = all[ti];
+    const alb = t.album ? (p.albums || []).find((x) => x.id === t.album) : null;
+    const memIdx = alb ? todo.filter((k) => all[k].album === alb.id) : [ti];
+    memIdx.forEach((k) => doneIdx.add(k));
     const o = effOriginal(p, t);   // Round 760 — this version's own original when it has one
     const data = {
-      typeRequest: "Phái sinh", tenBai: t.ten_bai, relatedDid: o.did || "", artist: t.artist, label: p.label, composer: t.composer || "", producer: t.producer || "",
+      typeRequest: "Phái sinh", tenBai: alb && alb.name ? `${alb.name} (${alb.kind})` : t.ten_bai, relatedDid: o.did || "", artist: t.artist, label: p.label, composer: t.composer || "", producer: t.producer || "",
       url: t.link_audio, tacQuyen: p.rights ? tacQuyenText(p, t) : "Khai báo qua form công khai: người gửi xác nhận sở hữu / được ủy quyền hợp pháp các bản phái sinh; bản gốc (vocal người thật) đã phát hành.", releaseDate: t.release_date || "", releaseTime: t.release_time || "",
-      description: ["Full CID, FB +4 ngày, TikTok +7 ngày", `Version: ${t.version}`, (t.songs || []).length >= 2 ? `EP/Album — ${t.songs.length} bài:\n` + t.songs.map((x, j) => `${j + 1}. ${x.title}${x.link_audio ? " — " + x.link_audio : ""}${[x.composer && "Composer: " + x.composer, x.lyricist && "Lyricist: " + x.lyricist, x.producer && "Producer: " + x.producer, x.mixer && "Mixer: " + x.mixer].filter(Boolean).length ? " (" + [x.composer && "Composer: " + x.composer, x.lyricist && "Lyricist: " + x.lyricist, x.producer && "Producer: " + x.producer, x.mixer && "Mixer: " + x.mixer].filter(Boolean).join(", ") + ")" : ""}`).join("\n") : "", `Bài gốc: ${o.artist} – ${o.title}${o.link ? " (" + o.link + ")" : ""}${p.release_id && !o.own ? " [sản phẩm trong app, link có chữ ký]" : ""}`, ai(t), [o.composer && "Composer gốc: " + o.composer, o.lyricist && "Lyricist gốc: " + o.lyricist, o.producer && "Producer gốc: " + o.producer, o.mixer && "Mixer gốc: " + o.mixer].filter(Boolean).join(" · "), t.link_artwork ? "Artwork: " + t.link_artwork : "", t.lyrics ? "Lyrics: " + t.lyrics.slice(0, 500) : "", t.note, p.note, p._drive ? "Thư mục Drive: " + p._drive : "", `Form công khai #${id.slice(0, 8)} — ${p.sender_name} <${p.contact_email}>`].filter(Boolean).join("\n"),
+      description: ["Full CID, FB +4 ngày, TikTok +7 ngày", `Version: ${t.version}`, alb ? `${alb.kind} “${alb.name}” — ${memIdx.length} bài:\n` + memIdx.map((k, j) => `${j + 1}. ${all[k].ten_bai} (${all[k].version}) — ${all[k].artist}${all[k].link_audio ? " — " + all[k].link_audio : ""}`).join("\n") : "", (t.songs || []).length >= 2 ? `EP/Album — ${t.songs.length} bài:\n` + t.songs.map((x, j) => `${j + 1}. ${x.title}${x.link_audio ? " — " + x.link_audio : ""}${[x.composer && "Composer: " + x.composer, x.lyricist && "Lyricist: " + x.lyricist, x.producer && "Producer: " + x.producer, x.mixer && "Mixer: " + x.mixer].filter(Boolean).length ? " (" + [x.composer && "Composer: " + x.composer, x.lyricist && "Lyricist: " + x.lyricist, x.producer && "Producer: " + x.producer, x.mixer && "Mixer: " + x.mixer].filter(Boolean).join(", ") + ")" : ""}`).join("\n") : "", `Bài gốc: ${o.artist} – ${o.title}${o.link ? " (" + o.link + ")" : ""}${p.release_id && !o.own ? " [sản phẩm trong app, link có chữ ký]" : ""}`, ai(t), [o.composer && "Composer gốc: " + o.composer, o.lyricist && "Lyricist gốc: " + o.lyricist, o.producer && "Producer gốc: " + o.producer, o.mixer && "Mixer gốc: " + o.mixer].filter(Boolean).join(" · "), t.link_artwork ? "Artwork: " + t.link_artwork : "", t.lyrics ? "Lyrics: " + t.lyrics.slice(0, 500) : "", t.note, p.note, p._drive ? "Thư mục Drive: " + p._drive : "", `Form công khai #${id.slice(0, 8)} — ${p.sender_name} <${p.contact_email}>`].filter(Boolean).join("\n"),
     };
     if (t.featuring) data.featureArtist = t.featuring;
     if (t.lyricist) data.lyricist = t.lyricist;
@@ -124,10 +130,10 @@ export async function POST(request) {
       await persist({});
       return NextResponse.json({ error: `Đã tạo ${ids.length} ticket, lỗi ở bản "${t.ten_bai}": ${error?.message || "unknown"}. Bấm "Tạo ticket" lần nữa để làm tiếp phần còn lại.` }, { status: 500, headers: noStore });
     }
-    ids.push(created.id); state[ti] = { st: "ticket", ticket_id: created.id };
+    ids.push(created.id); memIdx.forEach((k) => { state[k] = { st: "ticket", ticket_id: created.id }; });
   }
   const left = all.filter((_, i) => !state[i]).length;
   await persist({ status: left ? "new" : "ticket", handled_by: me.name || me.email, handled_at: now });
-  await notifyArGroup(`<b>✅ Form Phái sinh đã tạo ticket</b> · ${refCode(id)}\n${eh(p.original_artist)} – ${eh(p.original_title)} (${eh(p.sender_name)} · ${eh(p.label)})\n${todo.length} ticket Phái sinh · bởi ${eh(me.name || me.email)}${left ? `\nCòn ${left} bản chưa xử lý` : ""}`);
+  await notifyArGroup(`<b>✅ Form Phái sinh đã tạo ticket</b> · ${refCode(id)}\n${eh(p.original_artist)} – ${eh(p.original_title)} (${eh(p.sender_name)} · ${eh(p.label)})\n${ids.length - startIds} ticket Phái sinh · bởi ${eh(me.name || me.email)}${left ? `\nCòn ${left} bản chưa xử lý` : ""}`);
   return NextResponse.json({ ok: true, ticket_ids: ids, left }, { headers: noStore });
 }
