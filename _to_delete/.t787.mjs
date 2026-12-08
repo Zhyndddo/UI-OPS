@@ -1,0 +1,12 @@
+import { cleanPhaiSinhForm, emptyTrack, EMPTY_FORM, songsText } from "./.t-ps.mjs";
+import { songKeysOf } from "./.t-psn.mjs";
+const base = () => { const t = { ...emptyTrack(), ten_bai: "Album X (Lofi)", version: "Lofi", artist: "A", link_audio: "https://drive.google.com/x", ai_tagging: { level: "none" }, rights: { owned: "all" } }; return { ...EMPTY_FORM, sender_name: "Bob", sender_role: "Label owner", contact_email: "a@b.co", label: "L", original_title: "O", original_artist: "OA", original_did: "D1", original_released: true, own_rights: true, agree_terms: true, tracks: [t] }; };
+const run = (songs) => { const f = base(); f.tracks[0].songs = songs; const r = cleanPhaiSinhForm(f); return r.ok ? "ok" : r.errors.map((e) => e.error).filter((e) => /bài|song|EP/i.test(e)); };
+console.log("single", run([]));
+console.log("1 empty row", run([{ title: "" }]));
+console.log("1 song", run([{ title: "a" }]));
+console.log("2 songs", run([{ title: "a" }, { title: "b" }]));
+console.log("dup", run([{ title: "a" }, { title: "A" }]));
+console.log("blank title", run([{ title: "a" }, { title: "" }]));
+console.log(songsText({ songs: [{ title: "a" }, { title: "b" }] }));
+console.log(songKeysOf({ ten_bai: "Album X", version: "Lofi", songs: [{ title: "Song 1" }] }));

@@ -1167,6 +1167,7 @@ export default function WorkstationCostMkt() {
     }, 0);
   }
   const tiktokBookingTotal = sumField((e) => e.channel_kind === "tiktok", "cost_thuc_chay");
+  const tiktokAdsTotal = sumField((e) => e.channel_kind === "ads" && e.brand === "TikTok Ads", "cost_thuc_chay");
   const youtubeAdsTotal = sumField((e) => e.channel_kind === "ads" && e.brand === "YouTube Ads", "cost_thuc_chay");
   const metaAdsTotal = sumField((e) => e.channel_kind === "ads" && e.brand === "Facebook Ads", "cost_thuc_chay");
   const vieentFundedTotal = sumField(() => true, "vieent_ho_tro");
@@ -1273,7 +1274,7 @@ export default function WorkstationCostMkt() {
           </p>
 
           <SummaryCard
-            tiktokBookingTotal={tiktokBookingTotal}
+            tiktokBookingTotal={tiktokBookingTotal} tiktokAdsTotal={tiktokAdsTotal}
             youtubeAdsTotal={youtubeAdsTotal}
             metaAdsTotal={metaAdsTotal}
             vieentFundedTotal={vieentFundedTotal}
@@ -1711,7 +1712,7 @@ function SummaryStat({ label, value, onClick }) {
   );
 }
 
-function SummaryCard({ tiktokBookingTotal, youtubeAdsTotal, metaAdsTotal, vieentFundedTotal, artistFundedTotal, supCashbackTotal, onTiktokClick }) {
+function SummaryCard({ tiktokBookingTotal, tiktokAdsTotal, youtubeAdsTotal, metaAdsTotal, vieentFundedTotal, artistFundedTotal, supCashbackTotal, onTiktokClick }) {
   return (
     <div style={{ border: "1px solid var(--border-strong)", borderRadius: 10, overflow: "hidden", background: "var(--bg-card)" }}>
       <div style={{ background: "var(--accent)", color: "var(--accent-on)", textAlign: "center", fontWeight: 800, fontSize: 13, letterSpacing: 0.4, padding: "8px 12px" }}>
@@ -1719,6 +1720,7 @@ function SummaryCard({ tiktokBookingTotal, youtubeAdsTotal, metaAdsTotal, vieent
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))" }}>
         <SummaryStat label="TikTok Booking ▸" value={fmtVnd(tiktokBookingTotal)} onClick={onTiktokClick} />
+        <SummaryStat label="TikTok Ads" value={fmtVnd(tiktokAdsTotal)} />
         <SummaryStat label="YouTube Ads" value={fmtVnd(youtubeAdsTotal)} />
         <SummaryStat label="Meta Ads" value={fmtVnd(metaAdsTotal)} />
       </div>
