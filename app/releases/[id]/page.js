@@ -57,6 +57,7 @@ import { RELEASE_CRITICAL_FIELDS, notifyReleaseCriticalChange } from "../../../l
 // above. See its own header comment for the full behavior.
 import { ensureRemarketingIntPackage } from "../../../lib/remarketingIntPackage";
 import RightsDeclarationBlock from "../../../lib/RightsDeclarationBlock";
+import BookingSendCard from "../../../lib/BookingSendCard";
 import { ReleaseInfoPanel } from "../../../lib/ReleaseInfoBoard";
 import styles from "../../shared.module.css";
 
@@ -2220,6 +2221,7 @@ export default function ReleaseDetailPage() {
             mediaBookingTicket={mediaBookingTicket}
             sectionRef={mediaBookingSectionRef}
             pseudoParent={pseudoParent}
+            canSend={canSimulate}
           />
         )}
         {tab === "pitching" && <PitchingTab form={form} update={update} onSave={saveTab} saving={saving} />}
@@ -3993,7 +3995,7 @@ function resolveBookingRound(form) {
   return null;
 }
 
-function MediaBookingTab({ form, update, onSave, saving, entries, categories, packageItems, mediaBookingTicket, sectionRef, pseudoParent }) {
+function MediaBookingTab({ form, update, onSave, saving, entries, categories, packageItems, mediaBookingTicket, sectionRef, pseudoParent, canSend }) {
   // Round 83 item 3 — gap fix: a pseudo-linked track's own Media Booking
   // tab used to still render its own (separate, always-empty) package
   // builder content — a user could click into it and interact with data
@@ -4046,6 +4048,8 @@ function MediaBookingTab({ form, update, onSave, saving, entries, categories, pa
           </div>
         </div>
       )}
+
+      {canSend && <BookingSendCard styles={styles} releaseId={form.id} />}
 
       {packageItems.length > 0 && (
         <>
