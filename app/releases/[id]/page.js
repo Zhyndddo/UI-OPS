@@ -59,6 +59,7 @@ import { ensureRemarketingIntPackage } from "../../../lib/remarketingIntPackage"
 import RightsDeclarationBlock from "../../../lib/RightsDeclarationBlock";
 import BookingSendCard from "../../../lib/BookingSendCard";
 import LbmCard from "../../../lib/LbmCard";
+import { lbmAutoCreate } from "../../../lib/lbmAuto";
 import { ReleaseInfoPanel } from "../../../lib/ReleaseInfoBoard";
 import styles from "../../shared.module.css";
 
@@ -1339,6 +1340,7 @@ export default function ReleaseDetailPage() {
 
     await sendPackageTicket();
     notifyTeam("upload_sent", { releaseId: String(id) });   // Round 783 — notice to the OPS group (env TELEGRAM_NOTICE_UPLOAD_SENT)
+    lbmAutoCreate(String(id));   // Round 798 — LBM draft, only if this person connected their LBM account (silent otherwise; never blocks Send Upload)
 
     // Round 738 — optional: also post the upload request to the Telegram Upload group (tags Hiếu, Tâm)
     if (notifyGroup) {

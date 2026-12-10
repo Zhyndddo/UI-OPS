@@ -2,6 +2,7 @@
 //   GET  ?release_id=<id>                      -> { connected, linked, product? (live), cached? }
 //   POST { action:"search", release_id }       -> { exact, items[] }       candidates on LBM (by UPC, else title)
 //   POST { action:"preview", release_id }      -> { draft, resolved? }    what WOULD be created on LBM (nothing is written); resolved = read-only lookups when the person is connected
+//   POST { action:"create", release_id, auto? }  -> WRITES a DRAFT product on LBM as this person (artists, draft, metadata, smartlink, notes). auto = from Send Upload: skips quietly when not connected
 //   POST { action:"link", release_id, product_id } / { action:"unlink", release_id }
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
@@ -9,6 +10,7 @@ import { withLbm } from "../../../../lib/lbmService";
 import { loadConn, isConnected } from "../../../../lib/lbmService";
 import { findCandidates, readProduct, productUrl } from "../../../../lib/lbmProduct";
 import { buildDraft, resolveDraft } from "../../../../lib/lbmDraft";
+import { createOnLbm } from "../../../../lib/lbmCreateRun";
 
 export const maxDuration = 45;
 export const dynamic = "force-dynamic";
@@ -65,6 +67,37 @@ export async function POST(request) {
         catch (e) { resolved = { problems: [e.code === "auth_expired" ? "Phiên đăng nhập LabelMaster đã hết hạn — kết nối lại để kiểm tra label / artist trên LBM." : `Không kiểm tra được trên LBM: ${e.message}`], label: null, genres: [], artists: [] }; }
       }
       return NextResponse.json({ draft, resolved, hasInfoForm: !!inf }, { headers: noStore });
+    }
+    if (b.action === "create") {
+      const conn = await loadConn(supabaseAdmin, c.me.id);
+      if (!isConnected(conn)) return NextResponse.json(b.auto ? { skipped: "not_connected" } : { error: "Bạn chưa kết nối LabelMaster." }, { status: b.auto ? 200 : 401, headers: noStore });
+      if (c.rel.lbm_product_id) return NextResponse.json(b.auto ? { skipped: "already_linked" } : { error: "Sản phẩm này đã liên kết với LBM." }, { status: b.auto ? 200 : 400, headers: noStore });
+      const { data: full } = await supabaseAdmin.from("releases").select("*").eq("id", c.rel.id).maybeSingle();
+      const { data: inf } = await supabaseAdmin.from("release_info_forms").select("answers, status").eq("release_id", c.rel.id).in("status", ["submitted", "confirmed"]).maybeSingle();
+      const draft = buildDraft(full || c.rel, inf?.answers || null);
+      if (!draft.ready) return NextResponse.json(b.auto ? { skipped: "not_ready", reasons: draft.errors } : { error: "Chưa đủ dữ liệu để tạo: " + draft.errors.join(" · ") }, { status: b.auto ? 200 : 400, headers: noStore });
+      // claim the release so a double click / second tab cannot create two products
+      const { data: claim } = await supabaseAdmin.from("releases").update({ lbm_status: "creating", lbm_checked_at: new Date().toISOString() }).eq("id", c.rel.id).is("lbm_product_id", null).or(`lbm_status.is.null,lbm_status.neq.creating,lbm_checked_at.lt.${new Date(Date.now() - 10 * 60 * 1000).toISOString()}`).select("id");
+      if (!claim?.length) return NextResponse.json(b.auto ? { skipped: "busy" } : { error: "Đang tạo trên LBM — thử lại sau ít phút." }, { status: b.auto ? 200 : 409, headers: noStore });
+      let madeId = null;
+      try {
+        const out = await withLbm(supabaseAdmin, c.me.id, async (tool) => {
+          const resolved = await resolveDraft(tool, draft);
+          if (!resolved.label) { const e = new Error(resolved.problems.join(" ") || "Label chưa có trên LBM."); e.code = "not_ready"; throw e; }
+          return createOnLbm(tool, draft, resolved, async (pid) => {
+            madeId = pid;
+            const patch = { lbm_product_id: pid, lbm_status: "Draft", lbm_checked_at: new Date().toISOString() };
+            if (!String(c.rel.link_lbm || "").trim()) patch.link_lbm = productUrl(pid);
+            await supabaseAdmin.from("releases").update(patch).eq("id", c.rel.id);
+          });
+        });
+        try { await supabaseAdmin.from("audit_log").insert({ actor: c.me.id, action: "create", entity: "release", entity_id: c.rel.id, field: "lbm_product_id", before_val: null, after_val: String(out.productId) }); } catch { /* best effort */ }
+        return NextResponse.json({ ok: true, ...out, warnings: draft.warnings }, { headers: noStore });
+      } catch (e) {
+        if (!madeId) await supabaseAdmin.from("releases").update({ lbm_status: null }).eq("id", c.rel.id).eq("lbm_status", "creating");
+        if (e.code === "not_ready") return NextResponse.json(b.auto ? { skipped: "not_ready", reasons: [e.message] } : { error: e.message }, { status: b.auto ? 200 : 400, headers: noStore });
+        return NextResponse.json({ error: e.message || "Tạo trên LBM không thành công.", productId: e.productId || madeId || null, partial: !!(e.productId || madeId) }, { status: e.code === "auth_expired" ? 401 : 502, headers: noStore });
+      }
     }
     if (b.action === "link") {
       const pid = Number(b.product_id);
