@@ -1,12 +1,14 @@
 // Round 797 — release ↔ LabelMaster product (READ-ONLY on LBM; only writes our own release row).
 //   GET  ?release_id=<id>                      -> { connected, linked, product? (live), cached? }
 //   POST { action:"search", release_id }       -> { exact, items[] }       candidates on LBM (by UPC, else title)
+//   POST { action:"preview", release_id }      -> { draft, resolved? }    what WOULD be created on LBM (nothing is written); resolved = read-only lookups when the person is connected
 //   POST { action:"link", release_id, product_id } / { action:"unlink", release_id }
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
 import { withLbm } from "../../../../lib/lbmService";
 import { loadConn, isConnected } from "../../../../lib/lbmService";
 import { findCandidates, readProduct, productUrl } from "../../../../lib/lbmProduct";
+import { buildDraft, resolveDraft } from "../../../../lib/lbmDraft";
 
 export const maxDuration = 45;
 export const dynamic = "force-dynamic";
@@ -51,6 +53,18 @@ export async function POST(request) {
     if (b.action === "search") {
       const r = await withLbm(supabaseAdmin, c.me.id, (tool) => findCandidates(tool, c.rel));
       return NextResponse.json(r, { headers: noStore });
+    }
+    if (b.action === "preview") {
+      const { data: full } = await supabaseAdmin.from("releases").select("*").eq("id", c.rel.id).maybeSingle();
+      const { data: inf } = await supabaseAdmin.from("release_info_forms").select("answers, status").eq("release_id", c.rel.id).in("status", ["submitted", "confirmed"]).maybeSingle();
+      const draft = buildDraft(full || c.rel, inf?.answers || null);
+      let resolved = null;
+      const conn = await loadConn(supabaseAdmin, c.me.id);
+      if (isConnected(conn)) {
+        try { resolved = await withLbm(supabaseAdmin, c.me.id, (tool) => resolveDraft(tool, draft)); }
+        catch (e) { resolved = { problems: [e.code === "auth_expired" ? "Phiên đăng nhập LabelMaster đã hết hạn — kết nối lại để kiểm tra label / artist trên LBM." : `Không kiểm tra được trên LBM: ${e.message}`], label: null, genres: [], artists: [] }; }
+      }
+      return NextResponse.json({ draft, resolved, hasInfoForm: !!inf }, { headers: noStore });
     }
     if (b.action === "link") {
       const pid = Number(b.product_id);

@@ -1,0 +1,27 @@
+import { buildDraft, resolveDraft, fullName, notesBlock } from "../lib/lbmDraft.js";
+let n = 0; const ok = (c, m) => { n++; if (!c) { console.log("FAIL", m); process.exitCode = 1; } };
+const rel = { title: "PAPA (của Mina)", main_artist: "QuocDat", composer: "Huỳnh Quốc Đạt", producer: "JayD", mixer: "Lewiuy", label: "QuocDat", release_date: "2026-11-26", release_time: "16:00:00", genre: "Pop", single_album_ep: "Single", drive_link: "https://drive/x", link_share: "https://share/y", smartlink: "https://vieent.lnk.to/papacuamina", upc: "016627830715", link_media_report: "https://internal.vieent.com/pick-package/ab", requester_segment: "VIEENT", gen_ai: "No AI" };
+const info = { lyricist: "Huỳnh Quốc Đạt", ai_tagging: { level: "none" }, genres: ["Pop"] };
+let d = buildDraft(rel, info);
+ok(d.ready && d.errors.length === 0, "PAPA ready: " + d.errors.join("|"));
+ok(d.product.releaseDate === "2026-11-26T16:00:00+07:00" && d.product.containsAi === "None" && d.product.cLineYear === 2026 && d.product.cLineText === "QuocDat", "product fields");
+const roles = d.contributors.map((c) => c.role + ":" + c.name).join(" ");
+ok(/MainArtist:QuocDat/.test(roles) && /Composer:Huỳnh Quốc Đạt/.test(roles) && /Lyricist:Huỳnh Quốc Đạt/.test(roles) && /MusicPublisher:VIEENT Music/.test(roles) && /Producer:JayD/.test(roles) && /Mixer:Lewiuy/.test(roles) && /Performer:QuocDat/.test(roles), "contributors " + roles);
+ok(d.product.notes.includes("4. LINKDASH: \n5. UPC: 016627830715") && d.product.notes.includes("CHANNEL: VIEENT") && d.product.notes.startsWith("Tên Bài Hát: PAPA (của Mina)\nCa sĩ: QuocDat\nNgày Phát Hành: 2026-11-26 16:00:00"), "notes block");
+// rule checks
+d = buildDraft({ ...rel, composer: "Đạt" }, info); ok(!d.ready && d.errors.some((e) => /Composer "Đạt"/.test(e)), "composer full name");
+d = buildDraft(rel, { ...info, lyricist: "" }); ok(d.errors.some((e) => /Lyricist/.test(e)), "lyricist required");
+d = buildDraft(rel, { ...info, ai_tagging: { level: "all" } }); ok(d.errors.some((e) => /AI/.test(e)), "all-AI refused");
+d = buildDraft({ ...rel, gen_ai: "" }, { lyricist: "Huỳnh Quốc Đạt" }); ok(d.errors.some((e) => /AI/.test(e)), "AI required");
+d = buildDraft({ ...rel, single_album_ep: "EP" }, info); ok(d.errors.some((e) => /EP/.test(e)), "EP not auto");
+d = buildDraft({ ...rel, main_artist: "A, B, C, D, E" }, info); ok(d.errors.some((e) => /tối đa 4/.test(e)), "max 4 main");
+d = buildDraft({ ...rel, main_artist: "Tabee Nguyễn", feature_artist: "Tabee Nguyễn, Nguyễn LyNa" }, info); ok(d.contributors.filter((c) => c.role === "FeaturedArtist").map((c) => c.name).join() === "Nguyễn LyNa", "feature ≠ main");
+d = buildDraft({ ...rel, release_time: "" }, info); ok(d.warnings.some((w) => /giờ/.test(w)) && d.product.releaseDate.endsWith("T00:00:00+07:00"), "no time warning");
+d = buildDraft({}, null); ok(!d.ready && d.errors.length >= 6, "empty release lists everything: " + d.errors.length);
+ok(fullName("Huỳnh Quốc Đạt") && !fullName("QuocDat") && !fullName(" "), "fullName");
+d = buildDraft(rel, info);
+const tool = async (name, args) => ({ labels_get_labels: { data: [{ id: 400, name: "QuocDat" }] }, genres_get_genres: [{ id: 17, name: "Pop" }], artists_get_all: { data: args.search === "QuocDat" ? [{ id: 5554, name: "QuocDat" }] : [] } }[name]);
+const rs = await resolveDraft(tool, d);
+ok(rs.label?.id === 400 && rs.genres[0].id === 17 && rs.artists.find((a) => a.name === "QuocDat").exists && !rs.artists.find((a) => a.name === "JayD").exists && rs.problems.length === 0, "resolve");
+const rs2 = await resolveDraft(async () => [], d); ok(rs2.problems.some((p) => /Label/.test(p)), "label missing flagged");
+console.log(n + " checks run", process.exitCode ? "WITH FAILURES" : "all passed");
