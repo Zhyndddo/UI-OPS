@@ -58,6 +58,7 @@ import { RELEASE_CRITICAL_FIELDS, notifyReleaseCriticalChange } from "../../../l
 import { ensureRemarketingIntPackage } from "../../../lib/remarketingIntPackage";
 import RightsDeclarationBlock from "../../../lib/RightsDeclarationBlock";
 import BookingSendCard from "../../../lib/BookingSendCard";
+import LbmCard from "../../../lib/LbmCard";
 import { ReleaseInfoPanel } from "../../../lib/ReleaseInfoBoard";
 import styles from "../../shared.module.css";
 
@@ -1442,7 +1443,7 @@ export default function ReleaseDetailPage() {
         p_link: "/tickets/media-booking",
         p_ticket_id: freshTicket.id,
       });
-      notifyTeam("media_booking", { releaseId: String(id), ticketId: freshTicket.id, variant: hasFeedback ? "feedback" : "resend" });   // Round 783 — Marketing group
+     /* Round 796 — Marketing notice is sent by the server when the ticket is created / reopened */
       return;
     }
 
@@ -1477,7 +1478,7 @@ export default function ReleaseDetailPage() {
       }
       setMediaBookingTicket(created);
       // Round 281 — audit log / requester attribution
-      if (created) { logTicketCreate({ actor: profile?.id, ticketId: created.id }); notifyTeam("media_booking", { releaseId: String(id), ticketId: created.id, variant: "new" }); }   // Round 783
+      if (created) { logTicketCreate({ actor: profile?.id, ticketId: created.id });/* Round 796 — Marketing notice is sent by the server when the ticket is created / reopened */ }   // Round 783
     }
     setHasMediaBookingTicket(true);
 
@@ -1688,7 +1689,7 @@ export default function ReleaseDetailPage() {
           p_link: "/tickets/media-booking",
           p_ticket_id: existing.id,
         });
-        notifyTeam("media_booking", { releaseId: String(id), ticketId: existing.id, variant: "int_update" });   // Round 783
+       /* Round 796 — Marketing notice is sent by the server when the ticket is created / reopened */
       } else {
         const { data: created } = await supabase
           .from("tickets")
@@ -1706,7 +1707,7 @@ export default function ReleaseDetailPage() {
           setMediaBookingTicket(created);
           // Round 281 — audit log / requester attribution
           logTicketCreate({ actor: profile?.id, ticketId: created.id });
-          notifyTeam("media_booking", { releaseId: String(id), ticketId: created.id, variant: "int_new" });   // Round 783
+         /* Round 796 — Marketing notice is sent by the server when the ticket is created / reopened */
         }
         setHasMediaBookingTicket(true);
       }
@@ -3741,6 +3742,7 @@ function UrlTab({ form, update, onSave, saving, did, releaseId }) {
   const plStatus = phuLucStatusClient(form);
   return (
     <div>
+      <LbmCard styles={styles} releaseId={releaseId} />
       <div className={styles.grid2}>
         <Field label="UPC">
           <input className={styles.input} value={form.upc || ""} onChange={(e) => update("upc", e.target.value)} />

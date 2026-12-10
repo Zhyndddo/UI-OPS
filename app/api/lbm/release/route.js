@@ -1,0 +1,74 @@
+// Round 797 — release ↔ LabelMaster product (READ-ONLY on LBM; only writes our own release row).
+//   GET  ?release_id=<id>                      -> { connected, linked, product? (live), cached? }
+//   POST { action:"search", release_id }       -> { exact, items[] }       candidates on LBM (by UPC, else title)
+//   POST { action:"link", release_id, product_id } / { action:"unlink", release_id }
+import { NextResponse } from "next/server";
+import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
+import { withLbm } from "../../../../lib/lbmService";
+import { loadConn, isConnected } from "../../../../lib/lbmService";
+import { findCandidates, readProduct, productUrl } from "../../../../lib/lbmProduct";
+
+export const maxDuration = 45;
+export const dynamic = "force-dynamic";
+const noStore = { "Cache-Control": "no-store" };
+const isUuid = (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ""));
+const COLS = "id, did, title, main_artist, upc, link_lbm, smartlink, lbm_product_id, lbm_status, lbm_deliveries, lbm_checked_at";
+const fail = (e) => NextResponse.json({ error: e.message || "Lỗi LabelMaster.", code: e.code || "" }, { status: e.code === "auth_expired" || e.code === "not_connected" ? 401 : 502, headers: noStore });
+
+async function ctx(request, releaseId) {
+  if (!supabaseAdmin) return { res: NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore }) };
+  const me = await getCallerProfile(request);
+  if (!me) return { res: NextResponse.json({ error: "Not signed in." }, { status: 401, headers: noStore }) };
+  if (!isUuid(releaseId)) return { res: NextResponse.json({ error: "Bad release id." }, { status: 400, headers: noStore }) };
+  const { data: rel } = await supabaseAdmin.from("releases").select(COLS).eq("id", releaseId).maybeSingle();
+  if (!rel) return { res: NextResponse.json({ error: "Release not found." }, { status: 404, headers: noStore }) };
+  return { me, rel };
+}
+const cachedOf = (rel) => (rel.lbm_product_id ? { product_id: rel.lbm_product_id, url: rel.link_lbm || productUrl(rel.lbm_product_id), status: rel.lbm_status || "", deliveries: rel.lbm_deliveries || null, checked_at: rel.lbm_checked_at } : null);
+
+export async function GET(request) {
+  const c = await ctx(request, new URL(request.url).searchParams.get("release_id"));
+  if (c.res) return c.res;
+  const conn = await loadConn(supabaseAdmin, c.me.id);
+  const connected = isConnected(conn);
+  const base = { connected, configured: !!process.env.LBM_TOKEN_KEY, linked: !!c.rel.lbm_product_id, cached: cachedOf(c.rel) };
+  if (!connected || !c.rel.lbm_product_id) return NextResponse.json(base, { headers: noStore });
+  try {
+    const product = await withLbm(supabaseAdmin, c.me.id, (tool) => readProduct(tool, c.rel.lbm_product_id));
+    await supabaseAdmin.from("releases").update({ lbm_status: product.status, lbm_deliveries: { total: product.deliveries.total, done: product.deliveries.done, failed: product.deliveries.failed, running: product.deliveries.running }, lbm_checked_at: new Date().toISOString() }).eq("id", c.rel.id);
+    return NextResponse.json({ ...base, product }, { headers: noStore });
+  } catch (e) {
+    if (e.code === "auth_expired" || e.code === "not_connected") return NextResponse.json({ ...base, connected: false, expired: true }, { headers: noStore });
+    return NextResponse.json({ ...base, error: e.message || "Không đọc được LabelMaster." }, { headers: noStore });
+  }
+}
+
+export async function POST(request) {
+  const b = await request.json().catch(() => ({}));
+  const c = await ctx(request, b.release_id);
+  if (c.res) return c.res;
+  try {
+    if (b.action === "search") {
+      const r = await withLbm(supabaseAdmin, c.me.id, (tool) => findCandidates(tool, c.rel));
+      return NextResponse.json(r, { headers: noStore });
+    }
+    if (b.action === "link") {
+      const pid = Number(b.product_id);
+      if (!Number.isInteger(pid) || pid <= 0) return NextResponse.json({ error: "Bad product id." }, { status: 400, headers: noStore });
+      const p = await withLbm(supabaseAdmin, c.me.id, (tool) => readProduct(tool, pid));   // proves the person can open it on LBM
+      const patch = { lbm_product_id: pid, lbm_status: p.status, lbm_deliveries: { total: p.deliveries.total, done: p.deliveries.done, failed: p.deliveries.failed, running: p.deliveries.running }, lbm_checked_at: new Date().toISOString() };
+      if (!String(c.rel.link_lbm || "").trim()) patch.link_lbm = productUrl(pid);
+      if (!String(c.rel.smartlink || "").trim() && p.smartlink) patch.smartlink = p.smartlink;
+      const { error } = await supabaseAdmin.from("releases").update(patch).eq("id", c.rel.id);
+      if (error) return NextResponse.json({ error: "Không lưu được liên kết." }, { status: 500, headers: noStore });
+      try { await supabaseAdmin.from("audit_log").insert({ actor: c.me.id, action: "update", entity: "release", entity_id: c.rel.id, field: "lbm_product_id", before_val: c.rel.lbm_product_id ? String(c.rel.lbm_product_id) : null, after_val: String(pid) }); } catch { /* best effort */ }
+      return NextResponse.json({ ok: true }, { headers: noStore });
+    }
+    if (b.action === "unlink") {
+      await supabaseAdmin.from("releases").update({ lbm_product_id: null, lbm_status: null, lbm_deliveries: null, lbm_checked_at: null }).eq("id", c.rel.id);
+      try { await supabaseAdmin.from("audit_log").insert({ actor: c.me.id, action: "update", entity: "release", entity_id: c.rel.id, field: "lbm_product_id", before_val: c.rel.lbm_product_id ? String(c.rel.lbm_product_id) : null, after_val: null }); } catch { /* best effort */ }
+      return NextResponse.json({ ok: true }, { headers: noStore });
+    }
+    return NextResponse.json({ error: "Unknown action." }, { status: 400, headers: noStore });
+  } catch (e) { return fail(e); }
+}

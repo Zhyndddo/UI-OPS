@@ -9,6 +9,19 @@ export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TYPES = { upload_sent: "upload_sent", media_booking: "media_booking" };
+// Round 795 — destination: TELEGRAM_NOTICE_<TYPE> (chat[:topic]) first; else an entry "<type>=chat:topic" in TELEGRAM_TICKET_TOPICS (the same list the ticket notices use)
+function routesFor(type) {
+  const own = noticeRoutes(type);
+  if (own.length) return own;
+  for (const part of String(process.env.TELEGRAM_TICKET_TOPICS || "").split(/[,;\n]+/)) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim().toLowerCase().replace(/-/g, "_") === type) {
+      const [a, b] = part.slice(i + 1).trim().split(":");
+      if (b !== undefined && /^-?\d+$/.test(a.trim())) return [{ chat: a.trim(), topic: parseInt(b, 10) || null }];
+    }
+  }
+  return [];
+}
 
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ ok: false, error: "Server not configured." }, { status: 500 });
@@ -18,7 +31,8 @@ export async function POST(request) {
   const type = TYPES[b?.type];
   const releaseId = String(b?.releaseId || "");
   if (!type || !UUID.test(releaseId)) return NextResponse.json({ ok: false, error: "Bad request." }, { status: 400 });
-  if (!noticeRoutes(type).length) return NextResponse.json({ ok: true, skipped: "no Telegram route set for this notice" });
+  const routes = routesFor(type);
+  if (!routes.length) return NextResponse.json({ ok: true, skipped: "no Telegram route set for this notice" });
   const { data: rel } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, release_date, release_time").eq("id", releaseId).maybeSingle();
   if (!rel) return NextResponse.json({ ok: false, error: "Release not found." }, { status: 404 });
   const sender = caller.name || caller.email || "";
@@ -32,6 +46,6 @@ export async function POST(request) {
     }
     text = mediaBookingText(rel, ticketId, String(b?.variant || "new"), sender);
   }
-  const r = await postNotice(type, text, { onlyIfRouted: true });
+  const r = await postNotice(type, text, { onlyIfRouted: true, routes });
   return NextResponse.json(r.ok ? { ok: true, sent: r.sent } : { ok: false, error: r.error }, { status: r.ok ? 200 : 502 });
 }
