@@ -31,6 +31,13 @@ async function caller(request) {
   return p.role === "dev" || p.role === "admin" || p.role === "superadmin" || p.segment === "AR" ? p : null;
 }
 
+// Round 803 — read a release with the extra credit_lyricist column; if the SQL (add-round800-release-lyricist.sql) has not run yet, fall back to the old column list
+async function relWithLyricist(id, base) {
+  let r = await supabaseAdmin.from("releases").select(base + ", credit_lyricist").eq("id", id).maybeSingle();
+  if (r.error) r = await supabaseAdmin.from("releases").select(base).eq("id", id).maybeSingle();
+  return r;
+}
+
 export async function GET(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const me = await caller(request);
@@ -348,7 +355,7 @@ export async function POST(request) {
     const relId = row.release_id;
     const { data: lgRow } = await supabaseAdmin.from("rights_declaration_log").select("detail").eq("declaration_id", row.id).eq("action", "confirmed").order("created_at", { ascending: false }).limit(1);
     const snap = lgRow?.[0]?.detail?.snapshot || null;
-    const { data: rel } = await supabaseAdmin.from("releases").select("id, copyright_checklist, rights_declaration, rights_fully_held, publishing_composer, credit_producer, credit_mixer").eq("id", relId).maybeSingle();
+    const { data: rel } = await relWithLyricist(relId, "id, copyright_checklist, rights_declaration, rights_fully_held, publishing_composer, credit_producer, credit_mixer");
     const notes = [];
     if (rel) {
       const patch = {};
@@ -398,7 +405,7 @@ export async function POST(request) {
   if (["sent", "declined"].includes(row.sign_status)) return NextResponse.json({ error: row.sign_status === "declined" ? "Chủ sở hữu quyền đã từ chối — không thể xác nhận." : "Chủ sở hữu quyền chưa xác nhận. Chờ họ xác nhận (hoặc bấm Gửi lại link) rồi xác nhận." }, { status: 400, headers: noStore });
   const releaseId = body.release_id || row.release_id;
   if (!releaseId) return NextResponse.json({ error: "Pick the product first." }, { status: 400, headers: noStore });
-  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, copyright_checklist, rights_declaration, rights_fully_held, publishing_composer, credit_producer, credit_mixer").eq("id", releaseId).maybeSingle();
+  const { data: rel } = await relWithLyricist(releaseId, "id, did, copyright_checklist, rights_declaration, rights_fully_held, publishing_composer, credit_producer, credit_mixer");
   if (!rel) return NextResponse.json({ error: "Product not found." }, { status: 404, headers: noStore });
 
   const now = new Date().toISOString();
@@ -409,7 +416,7 @@ export async function POST(request) {
   const cl = fillChecklist(rel.copyright_checklist, row, day);
   // Round 783 — credits from the ticket (Composer / Producer / Mixer): fill ONLY the product boxes that are still empty
   const credits = {};
-  for (const [col, val] of [["publishing_composer", row.composer], ["credit_producer", row.producer], ["credit_mixer", row.mixer]]) {
+  for (const [col, val] of [["publishing_composer", row.composer], ["credit_producer", row.producer], ["credit_mixer", row.mixer], ...("credit_lyricist" in rel ? [["credit_lyricist", row.info?.lyricist]] : [])]) {
     const v = String(val || "").trim().slice(0, 200);
     if (v && !String(rel[col] || "").trim()) credits[col] = v;
   }

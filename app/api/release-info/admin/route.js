@@ -70,7 +70,9 @@ export async function POST(request) {
   }
   // confirm: fill EMPTY release fields only. Round 778: the same plan is shown by action "preview" (nothing written) so AR sees what will be filled before confirming.
   const a = row.answers || {};
-  const { data: rel } = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, credit_producer, credit_mixer, label, single_album_ep").eq("id", row.release_id).maybeSingle();
+  let relRes = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, credit_producer, credit_mixer, credit_lyricist, label, single_album_ep").eq("id", row.release_id).maybeSingle();   // Round 803: credit_lyricist (falls back when the SQL has not run)
+  if (relRes.error) relRes = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, credit_producer, credit_mixer, label, single_album_ep").eq("id", row.release_id).maybeSingle();
+  const rel = relRes.data;
   const empty = (v) => v == null || String(v).trim() === "";
   const upd = {}; const filled = []; const items = [];   // items: { key, label, form, current, fill }
   const note = [];
@@ -89,6 +91,7 @@ export async function POST(request) {
     await want("publishing_composer", "Nhạc sĩ sáng tác (publishing composer)", a.composer, rel.publishing_composer);
     await want("credit_producer", "Producer", a.producer, rel.credit_producer);   // Round 783 — were never copied to the product page
     await want("credit_mixer", "Mixer", a.mixer, rel.credit_mixer);
+    if ("credit_lyricist" in rel) await want("credit_lyricist", "Lyricist (lời)", a.lyricist, rel.credit_lyricist);   // Round 803
   }
   // Round 709 — EP / Album: the tracklist the artist typed goes into the product's tracks (release_tracks). Never overwrites: no tracks yet -> add them;
   // tracks already there -> only fill an EMPTY main / feature artist on a track with the same name; tracks that do not match are left alone.
