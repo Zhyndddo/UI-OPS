@@ -59,7 +59,7 @@ import { ensureRemarketingIntPackage } from "../../../lib/remarketingIntPackage"
 import RightsDeclarationBlock from "../../../lib/RightsDeclarationBlock";
 import BookingSendCard from "../../../lib/BookingSendCard";
 import LbmCard from "../../../lib/LbmCard";
-import { lbmAutoCreate } from "../../../lib/lbmAuto";
+import { lbmAutoCreate, lbmConnected } from "../../../lib/lbmAuto";
 import { ReleaseInfoPanel } from "../../../lib/ReleaseInfoBoard";
 import styles from "../../shared.module.css";
 
@@ -1309,6 +1309,8 @@ export default function ReleaseDetailPage() {
   // LBM itself is edited) in case the real answer turns out different.
   async function sendUpload(source, notifyGroup) {
     if (form.requested) return;
+    // Round 802 — warn FIRST when this person has not connected LabelMaster: Send Upload still works, but no LBM link / draft will be made
+    if ((await lbmConnected()) === false && !window.confirm("Bạn chưa kết nối tài khoản LabelMaster (LBM) nên app sẽ KHÔNG tạo link / bản nháp LBM cho sản phẩm này.\n\n(Kết nối: tab URL → khung LabelMaster.)\n\nVẫn gửi Upload?")) return;
 
     const { data: uploadTab } = await supabase.from("ticket_tabs").select("id").eq("key", "newrelease_upload").single();
     if (uploadTab) {
@@ -1339,8 +1341,10 @@ export default function ReleaseDetailPage() {
     setRelease((r) => ({ ...r, ...patch }));
 
     await sendPackageTicket();
+    // Round 802 — the LBM link is made FIRST (so the Telegram notices below can carry it), then the notices go out; the LBM message is shown at the very end
+    const lbmRes = await lbmAutoCreate(String(id));
+    if (lbmRes.patch) { setForm((f) => ({ ...f, ...lbmRes.patch })); setRelease((r) => ({ ...r, ...lbmRes.patch })); }
     notifyTeam("upload_sent", { releaseId: String(id) });   // Round 783 — notice to the OPS group (env TELEGRAM_NOTICE_UPLOAD_SENT)
-    lbmAutoCreate(String(id));   // Round 798 — LBM draft, only if this person connected their LBM account (silent otherwise; never blocks Send Upload)
 
     // Round 738 — optional: also post the upload request to the Telegram Upload group (tags Hiếu, Tâm)
     if (notifyGroup) {
@@ -1352,6 +1356,7 @@ export default function ReleaseDetailPage() {
         else if (j.untagged?.length) alert("Posted to the Upload group. Not tagged (no /link yet): " + j.untagged.join(", "));
       } catch (e) { alert("Upload sent, but the Upload-group message failed: " + e.message); }
     }
+    if (lbmRes.info) alert(lbmRes.info);
   }
 
   // The only way Smartlink unlocks again once the priority shortcut set
@@ -2211,7 +2216,7 @@ export default function ReleaseDetailPage() {
           />
         )}
         {tab === "info" && <ReleaseInfoPanel releaseId={id} />}
-        {tab === "url" && <UrlTab form={form} update={update} onSave={saveTab} saving={saving} did={form.did} releaseId={id} />}
+        {tab === "url" && <UrlTab form={form} update={update} onSave={saveTab} saving={saving} did={form.did} releaseId={id} onLbmPatch={(rp) => { setForm((f) => ({ ...f, ...rp })); setRelease((r) => ({ ...r, ...rp })); }} />}
         {tab === "media_booking" && (
           <MediaBookingTab
             form={form}
@@ -3712,7 +3717,7 @@ function CopyrightsTab({ form, update, onSave, saving, onCopyrightChange, saveCo
   );
 }
 
-function UrlTab({ form, update, onSave, saving, did, releaseId }) {
+function UrlTab({ form, update, onSave, saving, did, releaseId, onLbmPatch }) {
   const urlFields = [
     ["smartlink", "Smartlink"],
     ["link_lbm", "Link LBM"],
@@ -3749,7 +3754,7 @@ function UrlTab({ form, update, onSave, saving, did, releaseId }) {
   const plStatus = phuLucStatusClient(form);
   return (
     <div>
-      <LbmCard styles={styles} releaseId={releaseId} />
+      <LbmCard styles={styles} releaseId={releaseId} onPatch={onLbmPatch} />
       <div className={styles.grid2}>
         <Field label="UPC">
           <input className={styles.input} value={form.upc || ""} onChange={(e) => update("upc", e.target.value)} />

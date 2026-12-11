@@ -33,7 +33,7 @@ export async function POST(request) {
   if (!type || !UUID.test(releaseId)) return NextResponse.json({ ok: false, error: "Bad request." }, { status: 400 });
   const routes = routesFor(type);
   if (!routes.length) return NextResponse.json({ ok: true, skipped: "no Telegram route set for this notice" });
-  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, release_date, release_time").eq("id", releaseId).maybeSingle();
+  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, release_date, release_time, link_lbm").eq("id", releaseId).maybeSingle();
   if (!rel) return NextResponse.json({ ok: false, error: "Release not found." }, { status: 404 });
   const sender = caller.name || caller.email || "";
   let text;

@@ -28,6 +28,7 @@ async function ctx(request, releaseId) {
   if (!rel) return { res: NextResponse.json({ error: "Release not found." }, { status: 404, headers: noStore }) };
   return { me, rel };
 }
+const tracksOf = async (rid) => { try { const { data } = await supabaseAdmin.from("release_tracks").select("*").eq("release_id", rid).order("sort_order"); return data || []; } catch { return []; } };   // Round 802 — EP / Album tracklist
 const cachedOf = (rel) => (rel.lbm_product_id ? { product_id: rel.lbm_product_id, url: rel.link_lbm || productUrl(rel.lbm_product_id), status: rel.lbm_status || "", deliveries: rel.lbm_deliveries || null, checked_at: rel.lbm_checked_at } : null);
 
 export async function GET(request) {
@@ -59,7 +60,7 @@ export async function POST(request) {
     if (b.action === "preview") {
       const { data: full } = await supabaseAdmin.from("releases").select("*").eq("id", c.rel.id).maybeSingle();
       const { data: inf } = await supabaseAdmin.from("release_info_forms").select("answers, status").eq("release_id", c.rel.id).in("status", ["submitted", "confirmed"]).maybeSingle();
-      const draft = buildDraft(full || c.rel, inf?.answers || null);
+      const draft = buildDraft(full || c.rel, inf?.answers || null, await tracksOf(c.rel.id));
       let resolved = null;
       const conn = await loadConn(supabaseAdmin, c.me.id);
       if (isConnected(conn)) {
@@ -74,7 +75,7 @@ export async function POST(request) {
       if (c.rel.lbm_product_id) return NextResponse.json(b.auto ? { skipped: "already_linked" } : { error: "Sản phẩm này đã liên kết với LBM." }, { status: b.auto ? 200 : 400, headers: noStore });
       const { data: full } = await supabaseAdmin.from("releases").select("*").eq("id", c.rel.id).maybeSingle();
       const { data: inf } = await supabaseAdmin.from("release_info_forms").select("answers, status").eq("release_id", c.rel.id).in("status", ["submitted", "confirmed"]).maybeSingle();
-      const draft = buildDraft(full || c.rel, inf?.answers || null);
+      const draft = buildDraft(full || c.rel, inf?.answers || null, await tracksOf(c.rel.id));
       if (!draft.ready) return NextResponse.json(b.auto ? { skipped: "not_ready", reasons: draft.errors } : { error: "Chưa đủ dữ liệu để tạo: " + draft.errors.join(" · ") }, { status: b.auto ? 200 : 400, headers: noStore });
       // claim the release so a double click / second tab cannot create two products
       const { data: claim } = await supabaseAdmin.from("releases").update({ lbm_status: "creating", lbm_checked_at: new Date().toISOString() }).eq("id", c.rel.id).is("lbm_product_id", null).or(`lbm_status.is.null,lbm_status.neq.creating,lbm_checked_at.lt.${new Date(Date.now() - 10 * 60 * 1000).toISOString()}`).select("id");
@@ -92,7 +93,8 @@ export async function POST(request) {
           });
         });
         try { await supabaseAdmin.from("audit_log").insert({ actor: c.me.id, action: "create", entity: "release", entity_id: c.rel.id, field: "lbm_product_id", before_val: null, after_val: String(out.productId) }); } catch { /* best effort */ }
-        return NextResponse.json({ ok: true, ...out, warnings: draft.warnings }, { headers: noStore });
+        const release_patch = { lbm_product_id: out.productId, lbm_status: "Draft", link_lbm: String(c.rel.link_lbm || "").trim() ? c.rel.link_lbm : productUrl(out.productId) };   // Round 801 — the page updates itself with this (no refresh)
+        return NextResponse.json({ ok: true, ...out, release_patch, warnings: draft.warnings }, { headers: noStore });
       } catch (e) {
         if (!madeId) await supabaseAdmin.from("releases").update({ lbm_status: null }).eq("id", c.rel.id).eq("lbm_status", "creating");
         if (e.code === "not_ready") return NextResponse.json(b.auto ? { skipped: "not_ready", reasons: [e.message] } : { error: e.message }, { status: b.auto ? 200 : 400, headers: noStore });
@@ -109,7 +111,7 @@ export async function POST(request) {
       const { error } = await supabaseAdmin.from("releases").update(patch).eq("id", c.rel.id);
       if (error) return NextResponse.json({ error: "Không lưu được liên kết." }, { status: 500, headers: noStore });
       try { await supabaseAdmin.from("audit_log").insert({ actor: c.me.id, action: "update", entity: "release", entity_id: c.rel.id, field: "lbm_product_id", before_val: c.rel.lbm_product_id ? String(c.rel.lbm_product_id) : null, after_val: String(pid) }); } catch { /* best effort */ }
-      return NextResponse.json({ ok: true }, { headers: noStore });
+      return NextResponse.json({ ok: true, release_patch: { lbm_product_id: pid, ...(patch.link_lbm ? { link_lbm: patch.link_lbm } : {}) } }, { headers: noStore });
     }
     if (b.action === "unlink") {
       await supabaseAdmin.from("releases").update({ lbm_product_id: null, lbm_status: null, lbm_deliveries: null, lbm_checked_at: null }).eq("id", c.rel.id);

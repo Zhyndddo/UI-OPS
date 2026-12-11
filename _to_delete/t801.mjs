@@ -1,0 +1,10 @@
+import { buildDraft, resolveDraft } from "../lib/lbmDraft.js";
+import { createOnLbm } from "../lib/lbmCreateRun.js";
+const rel = { title:"Không Một Ai Thiếu Ai", main_artist:"Cộng Em", label:"Cộng Em", single_album_ep:"Single", release_date:"2026-12-21", release_time:"19:00", genre:"Pop", publishing_composer:"Cộng Em", credit_lyricist:"Cộng Em", credit_producer:"Cộng Em", credit_mixer:"Cộng Em" };
+const d = buildDraft(rel, { genres:["R&B/Soul","Pop"], preview_time:"01:05" });
+console.log("ready", d.ready, "errors", JSON.stringify(d.errors), "clip", d.product.clipStartSeconds);
+const calls=[]; 
+const tool = async (n,a) => { calls.push(n); if(n==="labels_get_labels") return {result:[{id:628,name:"Cộng Em"}]}; if(n==="genres_get_genres") return {result:[{id:1,name:"Pop"},{id:2,name:"R&B/Soul"}]}; if(n==="artists_get_all") return {data:[{id:7,name:a.search}]}; if(n==="products_create_draft_product") return {id:27636}; if(n==="product_tracks_add_draft_track_without_audio_file") return {id:555}; if(n==="product_tracks_update_track"){ console.log("track body", JSON.stringify(a.body)); return {}; } return {}; };
+const r = await resolveDraft(tool, d);
+const out = await createOnLbm(tool, d, r, async()=>{});
+console.log(calls.filter(c=>!/get_all|labels_get|genres_get/.test(c)).join(" > ")); console.log(out.log.join(" | "));
