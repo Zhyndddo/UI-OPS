@@ -93,6 +93,20 @@ export async function GET(request) {
   }
   if (countHits("rd-get:" + ip) >= 60) return NextResponse.json({ error: "Quá nhiều lượt truy cập. Thử lại sau ít phút." }, { status: 429, headers: noStore });
   addHit("rd-get:" + ip);
+  const pre = new URL(request.url).searchParams.get("prefill");
+  if (pre != null) {   // Round 800 — AR's resend link: the form opens with what this declaration already says (signed + expiring link, made only on the admin side)
+    const c = unsign(pre, "prefill");
+    if (!c || !c.id || c.x < Date.now()) return NextResponse.json({ error: "expired" }, { status: 404, headers: noStore });
+    const { data: r } = await supabaseAdmin.from("rights_declarations").select("*").eq("id", c.id).maybeSingle();
+    if (!r) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
+    let info = (r.info && typeof r.info === "object") ? { ...r.info } : {};
+    delete info._inbox;
+    if (Object.keys(info).length < 4 && r.release_id) { const { data: fr } = await supabaseAdmin.from("release_info_forms").select("answers").eq("release_id", r.release_id).maybeSingle(); if (fr?.answers) info = { ...fr.answers }; }
+    const form = {};
+    for (const k of ["song_title", "composer", "performer", "producer", "mixer", "contact_email", "proof", "platforms", "platforms_note", "term", "term_note", "signer_name", "holder_name", "holder_email"]) if (r[k] != null) form[k] = r[k];
+    for (const k of ["owned", "licensed", "licensed_until"]) if (r[k] && typeof r[k] === "object") form[k] = r[k];
+    return NextResponse.json({ form, info }, { headers: noStore });
+  }
   const id = readRightsToken(new URL(request.url).searchParams.get("token"));
   const rel = id ? await loadRelease(id) : null;
   if (!rel) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });

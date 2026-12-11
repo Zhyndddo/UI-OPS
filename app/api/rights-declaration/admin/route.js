@@ -11,6 +11,7 @@ import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
 import { makeRightsToken } from "../../../../lib/rightsToken";
 import { RIGHTS } from "../../../../lib/rightsForm";
 import { rightsMailer } from "../../../../lib/mailer";
+import { sign } from "../../../../lib/rightsOtp";
 import { buildRightsMailDraft, buildRightsMailCurrent, notifyEmails } from "../../../../lib/rightsEmail";
 import { makeHolderLink, sendHolderMail, siteOrigin } from "../../../../lib/rightsHolder";
 import { textKey, artistKeyOf, maskEmail } from "../../../../lib/rightsKey";
@@ -85,6 +86,15 @@ export async function GET(request) {
       if (first.length >= 2 && words) add((await supabaseAdmin.from("releases").select(cols).ilike("main_artist", `%${first}%`).ilike("title", `%${words}%`).limit(10)).data, 1);
     }
     const norm = (x) => textKey(x || "");
+    // Round 800 — case / accent / punctuation-insensitive: an ALL-CAPS or differently punctuated title still finds the product made earlier
+    const tk = norm(dr.song_title);
+    if (tk.length >= 2) {
+      const wds = String(dr.song_title || "").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3).sort((a, b) => b.length - a.length).slice(0, 2);
+      for (const w of wds) {
+        const rs = (await supabaseAdmin.from("releases").select(cols).ilike("title", `%${clean(w)}%`).limit(60)).data || [];
+        add(rs.filter((r) => { const k = norm(r.title); return k === tk || k.includes(tk) || tk.includes(k); }), 2);
+      }
+    }
     const out = [...found.values()].map((r) => ({ ...r, score: r.score + (norm(r.title) === norm(dr.song_title) ? 2 : 0) + (first && norm(r.main_artist).includes(norm(first)) ? 1 : 0) })).sort((a, b) => b.score - a.score).slice(0, 8);
     return NextResponse.json({ releases: out, draft: { title: dr.song_title || "", main_artist: dr.performer || "", label: dr.info?.label || "" } }, { headers: noStore });
   }
@@ -284,7 +294,9 @@ export async function POST(request) {
     const m = rightsMailer();
     if (!m) return NextResponse.json({ error: "Email chưa được cấu hình." }, { status: 503, headers: noStore });
     const t = row.release_id ? makeRightsToken(row.release_id) : null;
-    const url = `${siteOrigin(request)}/khai-bao${t ? "/" + t : ""}`;
+    // Round 800 — the NEW combined entry (/newproject), opened with the declaration's own answers filled in (signed, 30 days). Only AR / admin / dev can send it (this route's caller check).
+    const pre = sign({ id: row.id, x: Date.now() + 30 * 86400000 }, "prefill");
+    const url = `${siteOrigin(request)}/newproject${t ? "/" + t : ""}?p=${encodeURIComponent(pre)}`;
     try { await m.transport.sendMail({ from: m.from, replyTo: m.replyTo, to, subject: `VIEENT — Vui lòng khai báo bản quyền: ${row.song_title}`.slice(0, 150), html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>VIEENT đề nghị bạn khai báo (hoặc cập nhật) thông tin bản quyền cho ca khúc <b>${String(row.song_title).replace(/</g, "&lt;")}</b>.</p><p><a href="${url}">Mở trang khai báo</a></p></div>` }); }
     catch (e) { return NextResponse.json({ error: "Không gửi được email: " + e.message }, { status: 502, headers: noStore }); }
     await lg("link_resent", { detail: { to: maskEmail(to) } });
@@ -292,7 +304,18 @@ export async function POST(request) {
   }
   if (body.action === "reject" || body.action === "reopen") {
     if (row.status === "superseded") return NextResponse.json({ error: "Khai báo này đã bị thay thế bởi bản mới." }, { status: 400, headers: noStore });
-    if (row.ticket_id) await setRightsTicketStatus(supabaseAdmin, row.ticket_id, body.action === "reject" ? "CANCELED" : "PENDING");
+    // Round 800 — a rejected declaration cannot be reopened once the artist has sent a NEWER one for the same song (that would leave two live rows on one ticket)
+    if (body.action === "reopen" && row.title_key) {
+      const { data: newer } = await supabaseAdmin.from("rights_declarations").select("id, status").eq("title_key", row.title_key).eq("artist_key", row.artist_key || "").in("status", ["pending", "confirmed"]).gt("created_at", row.created_at).limit(1);
+      if (newer?.length) return NextResponse.json({ error: `Khách đã gửi khai báo mới hơn cho bài này (${newer[0].status === "confirmed" ? "đã xác nhận" : "đang chờ"}). Hãy dùng bản mới, không mở lại bản cũ.` }, { status: 400, headers: noStore });
+    }
+    // Round 800 — two declarations of the same song share ONE ticket: rejecting one must not cancel the ticket while another live (pending / confirmed) declaration of that song still uses it
+    let sharedLive = false;
+    if (body.action === "reject" && row.ticket_id && row.title_key) {
+      const { data: others } = await supabaseAdmin.from("rights_declarations").select("id").eq("title_key", row.title_key).eq("artist_key", row.artist_key || "").in("status", ["pending", "confirmed"]).neq("id", row.id).limit(1);
+      sharedLive = !!others?.length;
+    }
+    if (row.ticket_id && !sharedLive) await setRightsTicketStatus(supabaseAdmin, row.ticket_id, body.action === "reject" ? "CANCELED" : "PENDING");
     await lg(body.action === "reject" ? "rejected" : "reopened");
     const { error } = await supabaseAdmin.from("rights_declarations").update(body.action === "reject" ? { status: "rejected", confirmed_by: me.id, confirmed_at: new Date().toISOString() } : { status: "pending", confirmed_by: null, confirmed_at: null }).eq("id", row.id);
     return error ? NextResponse.json({ error: error.message }, { status: 500, headers: noStore }) : NextResponse.json({ ok: true }, { headers: noStore });
