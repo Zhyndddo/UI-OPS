@@ -32,6 +32,14 @@ export default function PhaiSinhInboxPage() {
     try { setErr(""); const j = await call("GET", null, `?list=${tab}`); setRows(j.rows || []); setNewCount(j.newCount || 0); } catch (e) { setErr(e.message); }
   }, [call, tab]);
   useEffect(() => { load(); }, [load]);
+  // Round 804 — the Telegram notice links here with ?code=PS-XXXXXXXX: open that form as soon as it is in the list
+  useEffect(() => {
+    if (open || !rows.length || typeof window === "undefined") return;
+    const code = (new URLSearchParams(window.location.search).get("code") || "").toUpperCase();
+    if (!code) return;
+    const hit = rows.find((r) => ("PS-" + String(r.id).replace(/-/g, "").slice(0, 8).toUpperCase()) === code);
+    if (hit) setOpen(hit.id);
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function act(body, ok) {
     setBusy(true); setErr(""); setMsg("");

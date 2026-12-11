@@ -146,68 +146,38 @@ const DISTRIBUTION_GROUP = "Distribution Support - MEDIA BOOKING CHANNEL";
 // column. Side-note clarification from the same request: the MIỀN TÂY -
 // BOLERO column's own label stays the same, it just no longer includes
 // ENVI now that ENVI has its own home above it.
-const OFFICIAL_GROUPS = ["VIEENT - SOCIAL", "ENVI"];
-
-// Round 313 — per explicit request, the page's already-existing groups
-// (Round 311's GROUP_META, unchanged) get bundled under 3 super-columns
-// instead of auto-flowing into whichever of the 3 CSS grid columns they
-// happen to land in. Each entry's `groups` are stacked top-to-bottom in
-// that column, in that order. Any GROUP_META group not listed in any
-// column here (or in OFFICIAL_GROUPS above) — or a channel_group value
-// this page has never heard of at all — still isn't dropped: it falls
-// into a trailing "Other" column, same never-silently-drop guarantee
-// Round 311 had (DISTRIBUTION_GROUP is the one deliberate exception —
-// see its own tab instead).
-// Round 368 — "remove VPOP - MANSTREAM, INDIE, MIỀN TÂY - BOLERO name
-// entirely (still have 3 sub groups but no name showing)": the 3 columns
-// keep their groups but lose their label text — label: "" renders no
-// heading at all (see the JSX below's `col.label &&` guard) rather than
-// an empty one.
-// Round 373 — "move this table ENVI - MIỀN TÂY/BOLERO to TikTok Channels,
-// bolero (third column)": pulled out of this column entirely (it used to
-// stack here alongside MIỀN TÂY/BOLERO - COMMUNITY) — see TIKTOK_COLUMNS
-// below for where it landed instead.
-const COLUMN_META = [
-  {
-    label: "",
-    groups: ["VPOP - COMMUNITY"],
-  },
-  {
-    label: "",
-    groups: ["INDIE - COMMUNITY"],
-  },
-  {
-    label: "",
-    groups: ["MIỀN TÂY/BOLERO - COMMUNITY"],
-  },
+// Round 804 — "TAB: VIEENT, VPOP, INDIE, ENVI, BOLERO/MIỀN TÂY, OTHER": the Official / Community / TikTok sections are gone; the channel list is one
+// tab per brand and each tab shows its own tables (= channel groups). A group goes to the FIRST tab whose word its name contains (ENVI is checked
+// before VIEENT so "ENVI - MIỀN TÂY/BOLERO" lands on ENVI), anything else lands on OTHER — a never-seen group is never dropped. `first` fixes the
+// order of the named tables; any other group of the tab follows in the page's normal group order.
+const norm = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toUpperCase().replace(/\s+/g, " ").trim();
+const CH_TABS = [
+  { key: "VIEENT", label: "VIEENT", test: (n) => n.includes("VIEENT"), first: ["VIEENT - SOCIAL", "VIEENT"] },
+  { key: "VPOP", label: "VPOP", test: (n) => n.includes("VPOP"), first: ["VPOP - COMMUNITY", "VPOP - TIKTOK"] },
+  { key: "INDIE", label: "INDIE", test: (n) => n.includes("INDIE"), first: ["INDIE - COMMUNITY", "INDIE - TIKTOK"] },
+  { key: "ENVI", label: "ENVI", test: (n) => n.includes("ENVI"), first: ["ENVI - SOCIAL", "ENVI"] },
+  { key: "BOLERO", label: "BOLERO / MIỀN TÂY", test: (n) => n.includes("BOLERO") || n.includes("MIEN TAY"), first: ["MIEN TAY/BOLERO - COMMUNITY", "TIKTOK MIEN TAY/BOLERO", "YOUTUBE MIEN TAY/BOLERO"] },
+  { key: "OTHER", label: "OTHER", test: () => true, first: [] },
 ];
-
-// Round 368 — "split 3 table VPOP - TIKTOK, INDIE - TIKTOK, TIKTOK MIỀN
-// TÂY/BOLERO into a new group of TIKTOK Channels" first landed as a 4th
-// COLUMN_META column (still inside Community Channel's grid); explicit
-// follow-up ("not new column, new group entirely like community and
-// official channel") promoted it to its own top-level section, a peer of
-// OFFICIAL_GROUPS/COLUMN_META rather than folded into either — see the
-// "TikTok Channels" .topSection in the JSX below, which reuses .grid the
-// same way Community Channel does.
-//
-// Round 373 — "move this table ENVI - MIỀN TÂY/BOLERO to TikTok Channels,
-// bolero (third column)": each entry used to be a single group key (one
-// group per column, no stacking); now an array of groups per column, same
-// COLUMN_META-style stacking, so ENVI - MIỀN TÂY/BOLERO can share the
-// 3rd (bolero) column with TIKTOK MIỀN TÂY/BOLERO instead of needing a
-// column of its own.
-const TIKTOK_COLUMNS = [
-  ["VPOP - TIKTOK"],
-  ["INDIE - TIKTOK"],
-  ["TIKTOK MIỀN TÂY/BOLERO", "ENVI - MIỀN TÂY/BOLERO"],
-];
-
-const COLUMN_ASSIGNED_GROUPS = new Set([
-  ...OFFICIAL_GROUPS,
-  ...COLUMN_META.flatMap((c) => c.groups),
-  ...TIKTOK_COLUMNS.flat(),
-]);
+// ENVI is looked at before VIEENT/VPOP/INDIE/BOLERO; OTHER is the fallback.
+const TAB_CHECK_ORDER = ["ENVI", "VIEENT", "VPOP", "INDIE", "BOLERO", "OTHER"];
+function tabOfGroup(group) {
+  const n = norm(group);
+  for (const k of TAB_CHECK_ORDER) { const t = CH_TABS.find((x) => x.key === k); if (t.test(n)) return k; }
+  return "OTHER";
+}
+function tabsWithGroups(groupOrder, channelsByGroup) {
+  const out = Object.fromEntries(CH_TABS.map((t) => [t.key, []]));
+  groupOrder.forEach((g) => {
+    if (g === DISTRIBUTION_GROUP || !(channelsByGroup[g]?.length > 0)) return;
+    out[tabOfGroup(g)].push(g);
+  });
+  CH_TABS.forEach((t) => {
+    const rank = (g) => { const i = t.first.indexOf(norm(g)); if (i >= 0) return i; const y = norm(g).includes("YOUTUBE") ? 0.5 : 0; return t.first.length + y; };
+    out[t.key] = out[t.key].map((g, i) => ({ g, i })).sort((x, y) => rank(x.g) - rank(y.g) || x.i - y.i).map((x) => x.g);
+  });
+  return out;
+}
 
 // Best-effort color mapping for the sheet's "Type" tag, matching picture
 // 1's palette as closely as a fixed small set reasonably can. A note value
@@ -555,6 +525,7 @@ export default function ChannelReferenceClient({ token, initial }) {
   // group name), all collapsed by default, so opening one group's "more
   // channels" doesn't affect any other group's block.
   const [moreOpenByGroup, setMoreOpenByGroup] = useState({});
+  const [chTab, setChTab] = useState(null);
 
   const [themeLock, setThemeLock] = useState(initial?.themeLock ?? null);
   useEffect(() => {
@@ -1111,13 +1082,13 @@ export default function ChannelReferenceClient({ token, initial }) {
     );
   }
 
-  // Groups this page has data for but that aren't claimed by any of the
-  // 3 fixed columns above — an unrecognized channel_group value. Still
-  // rendered, just appended as a trailing "Other" column rather than
-  // silently dropped. DISTRIBUTION_GROUP is deliberately excluded here
-  // too (Round 340) — it's not an "unclaimed" group, it moved to its own
-  // tab on purpose.
-  const otherGroups = groupOrder.filter((g) => !COLUMN_ASSIGNED_GROUPS.has(g) && g !== DISTRIBUTION_GROUP);
+  // Round 804 — one tab per brand (see CH_TABS above). The active tab defaults to the first one that has any group.
+  // OFFICIAL = VIEENT + ENVI under one tab, each as its own sub-group (heading) — the other tabs are as before.
+  const rawTabGroups = tabsWithGroups(groupOrder, channelsByGroup);
+  const UI_TABS = [{ key: "OFFICIAL", label: "OFFICIAL", subs: [["VIEENT", "VIEENT"], ["ENVI", "ENVI"]] }, ...CH_TABS.filter((t) => t.key !== "VIEENT" && t.key !== "ENVI")];
+  const tabGroups = Object.fromEntries(UI_TABS.map((t) => [t.key, t.subs ? t.subs.flatMap(([k]) => rawTabGroups[k]) : rawTabGroups[t.key]]));
+  const visibleTabs = UI_TABS.filter((t) => tabGroups[t.key].length > 0 || t.key !== "OTHER");
+  const activeTab = visibleTabs.some((t) => t.key === chTab) ? chTab : (visibleTabs.find((t) => tabGroups[t.key].length > 0) || visibleTabs[0]).key;
 
   return (
     <div className={styles.page} data-theme={themeLock || undefined} style={{ position: "relative", overflow: "hidden" }}>
@@ -1271,72 +1242,39 @@ export default function ChannelReferenceClient({ token, initial }) {
             never-render-an-empty-section guard as everywhere else on this
             page (officialGroupsPresent.length check below). */}
         <div id="channel-list">
-          {(() => {
-            const officialGroupsPresent = OFFICIAL_GROUPS.filter((g) => (channelsByGroup[g]?.length || 0) > 0);
-            if (officialGroupsPresent.length === 0) return null;
-            return (
-              <div className={pageStyles.topSection}>
-                <div className={pageStyles.topSectionTitle}>Official Channel</div>
-                <div className={pageStyles.officialGrid}>
-                  {officialGroupsPresent.map((group) => renderGroupBlock(group))}
-                </div>
-              </div>
-            );
-          })()}
-
-          <div className={pageStyles.topSectionTitle}>Community Channel</div>
-          <div className={pageStyles.grid}>
-          {COLUMN_META.map((col) => {
-            const colGroups = col.groups.filter((g) => (channelsByGroup[g]?.length || 0) > 0);
-            if (colGroups.length === 0) return null;
-            return (
-              // Round 368 — col.label can now be "" (see COLUMN_META
-              // above), so the key uses the column's groups instead of
-              // its label to stay unique, and the heading itself only
-              // renders when there's actually a label to show.
-              <div key={col.groups.join("|")} className={pageStyles.column}>
-                {col.label && <div className={pageStyles.columnTitle}>{col.label}</div>}
-                {colGroups.map((group) => renderGroupBlock(group))}
-              </div>
-            );
-          })}
-          {otherGroups.length > 0 && (
-            <div className={pageStyles.column}>
-              <div className={pageStyles.columnTitle}>Other</div>
-              {otherGroups.map((group) => renderGroupBlock(group))}
-            </div>
-          )}
+          {/* Round 804 — tabs: VIEENT / VPOP / INDIE / ENVI / BOLERO-MIỀN TÂY / OTHER. Each tab shows its tables side by side. */}
+          <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "0 0 16px" }}>
+            {visibleTabs.map((t) => {
+              const on = t.key === activeTab;
+              const n = tabGroups[t.key].reduce((sum, g) => sum + (channelsByGroup[g]?.length || 0), 0);
+              return (
+                <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setChTab(t.key)}
+                  style={{ cursor: "pointer", padding: "8px 16px", borderRadius: 999, fontWeight: 800, fontSize: 14, fontFamily: "inherit", border: on ? "1px solid var(--accent, #E8590C)" : "1px solid var(--border, #444)", background: on ? "var(--accent, #E8590C)" : "transparent", color: on ? "#fff" : "inherit", opacity: n === 0 ? 0.55 : 1 }}>
+                  {t.label}{n ? <span style={{ marginLeft: 6, fontWeight: 600, opacity: 0.8 }}>{n}</span> : null}
+                </button>
+              );
+            })}
           </div>
-
-          {/* Round 368 — "not new column, new group entirely like
-              community and official channel, please make change": TikTok
-              Channels is its own top-level section (a peer of Official
-              Channel/Community Channel above), not a 4th COLUMN_META
-              column squeezed into Community Channel's grid. Reuses
-              .grid/.column the same way Community Channel does.
-              Round 373 — "move this table ENVI - MIỀN TÂY/BOLERO to
-              TikTok Channels, bolero (third column)": TIKTOK_COLUMNS is
-              now an array of groups per column (same shape/stacking as
-              COLUMN_META) so the bolero column can hold both TIKTOK MIỀN
-              TÂY/BOLERO and ENVI - MIỀN TÂY/BOLERO. */}
-          {(() => {
-            const tiktokColumnsPresent = TIKTOK_COLUMNS.map((groups) =>
-              groups.filter((g) => (channelsByGroup[g]?.length || 0) > 0)
-            ).filter((colGroups) => colGroups.length > 0);
-            if (tiktokColumnsPresent.length === 0) return null;
-            return (
-              <div className={pageStyles.topSection} style={{ marginTop: 24 }}>
-                <div className={pageStyles.topSectionTitle}>TikTok Channels</div>
+          {tabGroups[activeTab].length === 0 ? (
+            <div className={pageStyles.sheetStatus} style={{ textAlign: "center" }}>Chưa có kênh nào trong mục này.</div>
+          ) : visibleTabs.find((t) => t.key === activeTab)?.subs ? (
+            visibleTabs.find((t) => t.key === activeTab).subs.filter(([k]) => rawTabGroups[k].length > 0).map(([k, title]) => (
+              <div key={k} className={pageStyles.topSection} style={{ marginBottom: 20 }}>
+                <div className={pageStyles.topSectionTitle}>{title}</div>
                 <div className={pageStyles.grid}>
-                  {tiktokColumnsPresent.map((colGroups) => (
-                    <div key={colGroups.join("|")} className={pageStyles.column}>
-                      {colGroups.map((group) => renderGroupBlock(group))}
-                    </div>
+                  {rawTabGroups[k].map((group) => (
+                    <div key={group} className={pageStyles.column}>{renderGroupBlock(group)}</div>
                   ))}
                 </div>
               </div>
-            );
-          })()}
+            ))
+          ) : (
+            <div className={pageStyles.grid}>
+              {tabGroups[activeTab].map((group) => (
+                <div key={group} className={pageStyles.column}>{renderGroupBlock(group)}</div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Round 346 — "then under there is the fetch table, and under
