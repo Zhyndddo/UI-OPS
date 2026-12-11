@@ -3239,6 +3239,11 @@ function OverviewTab({ form, release, update, metaDone, requiredMetaDone, requir
         <Field label="Composer (Sáng tác)">
           <input className={styles.input} value={form.publishing_composer || ""} onChange={(e) => update("publishing_composer", e.target.value)} maxLength={200} placeholder="Nhạc sĩ / người sáng tác" />
         </Field>
+        {"credit_lyricist" in form && (   /* Round 800 — shown once the column exists (SQL add-round800-release-lyricist.sql) */
+          <Field label="Lyricist (Lời)">
+            <input className={styles.input} value={form.credit_lyricist || ""} onChange={(e) => update("credit_lyricist", e.target.value)} maxLength={200} placeholder="Người viết lời" />
+          </Field>
+        )}
         <Field label="Producer">
           <input className={styles.input} value={form.credit_producer || ""} onChange={(e) => update("credit_producer", e.target.value)} maxLength={200} placeholder="Người sản xuất âm nhạc" />
         </Field>
