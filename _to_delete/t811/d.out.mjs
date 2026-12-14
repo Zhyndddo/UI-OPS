@@ -57,7 +57,7 @@ function buildDraft(rel, info2, tracks) {
   const row = (field, value, src, status = "ok") => rows.push({ field, value: Array.isArray(value) ? value.join(", ") : value || "", src, status });
   const title = first(i.song_title, r.title);
   const mains = dedupe(names(first(i.performer, r.main_artist)));
-  const feats = dedupe(names(first(i.featuring, r.feature_artist))).filter((n) => !mains.some((m) => lc(m) === lc(n)));
+  const feats = dedupe(names(first(i.featuring, r.feature_artist))).filter((n) => !mains.some((m2) => lc(m2) === lc(n)));
   let composers = dedupe(names(first(r.publishing_composer, i.composer, r.composer)));
   let lyricists = dedupe(names(first(r.credit_lyricist, i.lyricist)));
   let producers = dedupe(names(first(r.credit_producer, i.producer, r.producer)));
@@ -69,6 +69,15 @@ function buildDraft(rel, info2, tracks) {
   const ai = aiOf(r, i);
   const year = iso ? Number(iso.slice(0, 4)) : null;
   const ownerOf = (cl, k) => str(cl?.[k]?.owner).replace(/\s*\n+\s*/g, ", ").slice(0, 200);
+  const RIGHT_TYPES = { master: "RecordProducerRight", vocal: "PerformerRight", author: "AuthorRight" };
+  const dmy = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || "")) ? String(v).slice(0, 10).split("-").reverse().join("/") : "";
+  const recordsOf = (cl) => Object.keys(RIGHT_TYPES).map((k) => {
+    const e = cl?.[k] || {}, ownerName = ownerOf(cl, k);
+    if (!ownerName) return null;
+    const until = !e.noTimeLimit && /^\d{4}-\d{2}-\d{2}/.test(String(e.validTo || "")) ? `${String(e.validTo).slice(0, 10)}T23:59:59+07:00` : "";
+    const notes2 = [e.contract ? `H\u1EE3p \u0111\u1ED3ng: ${str(e.contract)}` : "", e.noTimeLimit ? "Kh\xF4ng th\u1EDDi h\u1EA1n" : dmy(e.validFrom) ? `Hi\u1EC7u l\u1EF1c t\u1EEB ${dmy(e.validFrom)}` : "", str(e.note) ? `Ghi ch\xFA: ${str(e.note)}` : ""].filter(Boolean).join(" | ").slice(0, 2e3);
+    return { type: RIGHT_TYPES[k], ownerName, ...until ? { expiresAt: until } : {}, notes: notes2 || null };
+  }).filter(Boolean);
   const heldOf = (cl) => {
     const all = !!r.rights_fully_held, y = (k) => all || cl?.[k]?.fullyHeld === "yes";
     const h = { master: y("master"), vocal: y("vocal"), author: y("author") };
@@ -78,7 +87,7 @@ function buildDraft(rel, info2, tracks) {
   const multi = type === "EP" || type === "Album";
   const tl = multi ? rawTracks.filter((t) => str(t?.track_name)).slice(0, 60).map((t) => {
     const tm = dedupe(names(str(t.main_artist))), tmains = tm.length ? tm : mains;
-    const tf = dedupe(names(str(t.feature_artist))).filter((n) => !tmains.some((m) => lc(m) === lc(n)));
+    const tf = dedupe(names(str(t.feature_artist))).filter((n) => !tmains.some((m2) => lc(m2) === lc(n)));
     const pick = (v, fb) => {
       const x = dedupe(names(str(v)));
       return x.length ? x : fb;
@@ -158,8 +167,8 @@ function buildDraft(rel, info2, tracks) {
     const v = str(i.preview_time);
     if (!v) return null;
     if (/^\d+(\.\d+)?$/.test(v)) return Math.round(Number(v));
-    const m = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/.exec(v);
-    return m ? m[3] != null ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : Number(m[1]) * 60 + Number(m[2]) : null;
+    const m2 = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/.exec(v);
+    return m2 ? m2[3] != null ? Number(m2[1]) * 3600 + Number(m2[2]) * 60 + Number(m2[3]) : Number(m2[1]) * 60 + Number(m2[2]) : null;
   })();
   const product = { clipStartSeconds: clipSec, title, releaseType: type, labelName: label, releaseDate: iso, originalReleaseDate: iso, genreNames: genres, containsAi: ai, cLineText: cOwner, cLineYear: year, pLineText: pOwner, pLineYear: year, rightHolder: pOwner, metadataLanguageCode: "vi", metadataAudioLanguageCode: "vi", metadataParentalAdvisory: "NotExplicit", releasePriceTier: "Digital45", trackPriceTier: "Front", smartlink: str(r.smartlink), notes };
   const contribOf = (t) => [
@@ -173,14 +182,17 @@ function buildDraft(rel, info2, tracks) {
     ...t.mains.map((n) => ({ name: n, role: "Performer", performerRole: "Vocals" })),
     ...t.feats.map((n) => ({ name: n, role: "Performer", performerRole: "Vocals" }))
   ];
-  const outTracks = tl.map((t) => ({ title: t.title, contributors: contribOf(t), held: heldOf(t.cl || relCl), pLine: ownerOf(t.cl, "master"), cLine: ownerOf(t.cl, "author") }));
+  const outTracks = tl.map((t) => ({ title: t.title, contributors: contribOf(t), held: heldOf(t.cl || relCl), pLine: ownerOf(t.cl, "master"), cLine: ownerOf(t.cl, "author"), records: recordsOf(t.cl) }));
   tl.forEach((t) => {
     [...t.composers, ...t.lyricists].forEach((n) => {
       if (!fullName(n)) warnings.push(`B\xE0i "${t.title}": "${n}" ch\u01B0a \u0111\u1EE7 h\u1ECD v\xE0 t\xEAn \u2014 s\u1EEDa tr\xEAn LBM tr\u01B0\u1EDBc khi g\u1EEDi duy\u1EC7t.`);
     });
   });
   if (multi && rawTracks.length > tl.length) warnings.push(`${rawTracks.length - tl.length} b\xE0i kh\xF4ng c\xF3 t\xEAn ho\u1EB7c v\u01B0\u1EE3t gi\u1EDBi h\u1EA1n 60 n\xEAn b\u1ECB b\u1ECF qua \u2014 th\xEAm tr\xEAn LBM.`);
-  return { product, singleHeld, year, contributors, tracks: outTracks, rows, errors: [...new Set(errors)], warnings: [...new Set(warnings)], ready: new Set(errors).size === 0 };
+  const singleRecords = type === "Single" ? recordsOf(relCl) : [];
+  const nRec = type === "Single" ? singleRecords.length : outTracks.reduce((n, t) => n + t.records.length, 0);
+  rows.push({ field: "B\u1EA3n ghi quy\u1EC1n (owner / h\u1EA1n / h\u1EE3p \u0111\u1ED3ng)", value: nRec ? `${nRec} b\u1EA3n ghi` : "kh\xF4ng c\xF3 owner trong checklist", src: "checklist b\u1EA3n quy\u1EC1n", status: nRec ? "ok" : "default" });
+  return { product, singleHeld, singleRecords, year, contributors, tracks: outTracks, rows, errors: [...new Set(errors)], warnings: [...new Set(warnings)], ready: new Set(errors).size === 0 };
 }
 
 // _to_delete/t811/d.mjs
@@ -203,3 +215,12 @@ d = buildDraft({ ...base, single_album_ep: "EP" }, info, [
 ok(d.tracks.length === 2 && d.tracks[0].pLine === "H\xE3ng X" && d.tracks[0].cLine === "T\xE1c gi\u1EA3 Y" && d.tracks[0].held?.master === true, "EP track 1 own owners + held");
 ok(d.tracks[1].pLine === "" && d.tracks[1].held === null, "EP track 2 inherits (no owner, no held)");
 ok(d.ready === true || d.errors.length === 0, "still ready: " + JSON.stringify(d.errors));
+d = buildDraft({ ...base, copyright_checklist: { master: { owner: "H\xE3ng X", validFrom: "2026-01-02", validTo: "2027-12-31", contract: "https://drive.google.com/file/d/abc", note: "ok" }, vocal: { owner: "" }, author: { owner: "T\xE1c gi\u1EA3 Y", noTimeLimit: true } } }, info, []);
+ok(d.singleRecords.length === 2, "two records (vocal has no owner)");
+var m = d.singleRecords.find((x) => x.type === "RecordProducerRight");
+var a2 = d.singleRecords.find((x) => x.type === "AuthorRight");
+ok(m.expiresAt === "2027-12-31T23:59:59+07:00", "expiry from validTo: " + m.expiresAt);
+ok(m.notes.includes("https://drive.google.com/file/d/abc") && m.notes.includes("02/01/2026") && m.notes.includes("Ghi ch\xFA: ok"), "notes: " + m.notes);
+ok(!a2.expiresAt && a2.notes === "Kh\xF4ng th\u1EDDi h\u1EA1n", "no expiry when Kh\xF4ng th\u1EDDi h\u1EA1n");
+d = buildDraft({ ...base, single_album_ep: "EP" }, info, [{ track_name: "T1", copyright_checklist: { master: { owner: "H\xE3ng X", validTo: "2027-01-01" } } }, { track_name: "T2" }]);
+ok(d.tracks[0].records.length === 1 && d.tracks[1].records.length === 0, "EP per-track records");
