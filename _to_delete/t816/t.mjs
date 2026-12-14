@@ -1,0 +1,17 @@
+import React from "react";
+import { renderToString } from "react-dom/server";
+import NumberInput, { groupNumber, clean } from "./n.js";
+let ok=0,bad=0;const T=(n,c)=>{c?ok++:(bad++,console.log("FAIL",n))};
+T("group", groupNumber("1234567")==="1,234,567" && groupNumber("999")==="999" && groupNumber("1000")==="1,000" && groupNumber("")==="" && groupNumber("0")==="0");
+T("group dec", groupNumber("1234567.891")==="1,234,567.891" && groupNumber("1234.")==="1,234." && groupNumber("-1234")==="-1,234");
+T("clean whole", clean("1,234,567 ",false,false)==="1234567" && clean("12a3",false,false)==="123" && clean("1.5",false,false)==="15");
+T("clean dec", clean("1,234.50",true,false)==="1234.50" && clean("1.2.3",true,false)==="1.23" && clean("-5",true,true)==="-5" && clean("-5",true,false)==="5");
+const r=(p)=>renderToString(React.createElement(NumberInput,p));
+T("ssr default", r({defaultValue:"1234567"}).includes('value="1,234,567"') && r({defaultValue:"1234567"}).includes('inputMode="numeric"') && r({defaultValue:"1234567"}).includes('type="text"'));
+T("ssr number type", r({value:1500000}).includes('value="1,500,000"'));
+T("ssr empty/null", r({value:""}).includes('value=""') && r({value:null}).includes('value=""') && r({defaultValue:0}).includes('value="0"'));
+T("ssr garbage kept", r({defaultValue:"1.2M"}).includes('value="1.2M"') && r({defaultValue:"n/a"}).includes('value="n/a"'));
+T("ssr old commas", r({defaultValue:"1,234,567"}).includes('value="1,234,567"'));
+T("ssr decimal", r({value:"1234.5",decimal:true}).includes('value="1,234.5"') && r({value:"1234.5",decimal:true}).includes('inputMode="decimal"'));
+T("ssr passthrough", /class="x"/.test(r({value:"5",className:"x",placeholder:"0",disabled:true})) && r({value:"5",placeholder:"0",disabled:true}).includes("disabled"));
+console.log(ok,"pass",bad,"fail");

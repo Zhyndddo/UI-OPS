@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../../lib/DateInput";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
@@ -297,14 +298,14 @@ export default function BatchPhaiSinhDetail() {
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.composer || ""} onBlur={(e) => updateItem(item, { composer: e.target.value })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.producer || ""} onBlur={(e) => updateItem(item, { producer: e.target.value })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.mixer || ""} onBlur={(e) => updateItem(item, { mixer: e.target.value })} /></td>
-                      <td><input type="date" className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.release_date || ""} onBlur={(e) => updateItem(item, { release_date: e.target.value || null })} /></td>
+                      <td><DateInput className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.release_date || ""} onBlur={(e) => updateItem(item, { release_date: e.target.value || null })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.upc || ""} onBlur={(e) => updateItem(item, { upc: e.target.value })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.isrc || ""} onBlur={(e) => updateItem(item, { isrc: e.target.value })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.link_audio || ""} onBlur={(e) => updateItem(item, { link_audio: e.target.value })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.link_artwork || ""} onBlur={(e) => updateItem(item, { link_artwork: e.target.value })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.lyrics || ""} onBlur={(e) => updateItem(item, { lyrics: e.target.value })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.smartlink || ""} onBlur={(e) => updateItem(item, { smartlink: e.target.value })} /></td>
-                      <td><input type="date" className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.ngay_nhan || ""} onBlur={(e) => updateItem(item, { ngay_nhan: e.target.value || null })} /></td>
+                      <td><DateInput className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.ngay_nhan || ""} onBlur={(e) => updateItem(item, { ngay_nhan: e.target.value || null })} /></td>
                       <td style={{ fontSize: 11, color: "var(--text-faint)" }}>{fmtDate(item.ngay_hoan_thanh)}</td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.tac_quyen_master || ""} onBlur={(e) => updateItem(item, { tac_quyen_master: e.target.value })} /></td>
                       <td><input className={styles.input} style={{ padding: "4px 6px", fontSize: 11 }} defaultValue={item.tac_quyen_vocal || ""} onBlur={(e) => updateItem(item, { tac_quyen_vocal: e.target.value })} /></td>
@@ -343,8 +344,7 @@ export default function BatchPhaiSinhDetail() {
                         {(() => {
                           const deadlineLocked = item.status !== "REQUESTED" && !canEditLockedDeadline(profile); // round 57 — teamlead+
                           return (
-                            <input
-                              type="date"
+                            <DateInput
                               className={styles.input}
                               style={{ padding: "4px 6px", fontSize: 11 }}
                               defaultValue={item.deadline || ""}

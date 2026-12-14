@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../lib/DateInput";
 import AppShell from "../../../lib/AppShell";
 import { notifyTeam } from "../../../lib/teamNoticeClient";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +8,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
 import { resolvePackageForRelease } from "../../../lib/resolvePackage";
-import { fmtDate, formatDetailText, fetchAllRows } from "../../../lib/helpers";
+import { fmtDate, vnDate, formatDetailText, fetchAllRows } from "../../../lib/helpers";
 import { ensurePhuLucTicket } from "../../../lib/ensurePhuLucTicket";
 import { GateFields, GateToggle, GateGrid, MARKETING_CHECKLIST_FIELDS, GATE_TICKET_TYPES, CO_TRONG_NET_DRAFT_DEFAULTS, GatePopupShell, GatePanelTrigger } from "../../../lib/GateFields";
 import { META_ITEMS, REQUIRED_META_KEYS } from "../../../lib/metadataChecklist";
@@ -61,6 +62,7 @@ import BookingSendCard from "../../../lib/BookingSendCard";
 import LbmCard from "../../../lib/LbmCard";
 import { lbmAutoCreate, lbmConnected } from "../../../lib/lbmAuto";
 import { ReleaseInfoPanel } from "../../../lib/ReleaseInfoBoard";
+import TgLinkNoticeButton from "../../../lib/TgLinkNoticeButton";
 import styles from "../../shared.module.css";
 
 import LoadingSkeleton from "../../../lib/LoadingSkeleton";
@@ -2058,7 +2060,7 @@ export default function ReleaseDetailPage() {
               {/* Round 86 item 5 — product tag pills, right next to the Name row */}
               <ProductTagPills styles={styles} release={form} tagSets={productTagSets} style={{ marginBottom: 8 }} />
               <div style={{ color: "var(--text-faint)", fontSize: 13, marginBottom: form.upc ? 4 : 14, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <span>{form.release_date} {form.release_time}</span>
+                <span>{vnDate(form.release_date)} {form.release_time}</span>
                 {/* Round 255 — Publishing / YouTube gate pills, per explicit
                     request: only shown once the gate is actually "Yes" (not
                     "No" or "TBU" — see GATE_OPTIONS in lib/GateFields.js),
@@ -3237,7 +3239,7 @@ function OverviewTab({ form, release, update, metaDone, requiredMetaDone, requir
           />
         </Field>
         <Field label="Release Date">
-          <input type="date" className={styles.input} value={form.release_date || ""} onChange={(e) => update("release_date", e.target.value)} />
+          <DateInput className={styles.input} value={form.release_date || ""} onChange={(e) => update("release_date", e.target.value)} />
         </Field>
         <Field label="Release Time">
           <input type="time" className={styles.input} value={form.release_time || ""} onChange={(e) => update("release_time", e.target.value)} />
@@ -3821,6 +3823,7 @@ function UrlTab({ form, update, onSave, saving, did, releaseId, onLbmPatch }) {
           ) : (
             <Field key={key} label={label}>
               <UrlField styles={styles} wide value={form[key]} onChange={(v) => update(key, v)} />
+                          {(key === "link_share" || key === "smartlink") && <TgLinkNoticeButton styles={styles} releaseId={releaseId} kind={key} value={form[key]} />}
             </Field>
           )
         )}
@@ -4159,10 +4162,10 @@ function MediaBookingTab({ form, update, onSave, saving, entries, categories, pa
             <input className={styles.input} value={form.phu_luc_gia_tri || ""} onChange={(e) => update("phu_luc_gia_tri", e.target.value)} />
           </Field>
           <Field label="Ngày Gửi">
-            <input type="date" className={styles.input} value={form.phu_luc_ngay_gui || ""} onChange={(e) => update("phu_luc_ngay_gui", e.target.value)} />
+            <DateInput className={styles.input} value={form.phu_luc_ngay_gui || ""} onChange={(e) => update("phu_luc_ngay_gui", e.target.value)} />
           </Field>
           <Field label="Ngày Ký">
-            <input type="date" className={styles.input} value={form.phu_luc_ngay_ky || ""} onChange={(e) => update("phu_luc_ngay_ky", e.target.value)} />
+            <DateInput className={styles.input} value={form.phu_luc_ngay_ky || ""} onChange={(e) => update("phu_luc_ngay_ky", e.target.value)} />
           </Field>
         </div>
         <p style={{ color: "var(--text-faint)", fontSize: 12, marginTop: -8, marginBottom: 0 }}>
@@ -4179,10 +4182,10 @@ function MediaBookingTab({ form, update, onSave, saving, entries, categories, pa
         <div className={styles.subheading} style={{ marginTop: 0 }}>Publishing (Booking)</div>
         <div className={styles.grid2}>
           <Field label="Ngày Gửi">
-            <input type="date" className={styles.input} value={form.publishing_ngay_gui || ""} onChange={(e) => update("publishing_ngay_gui", e.target.value)} />
+            <DateInput className={styles.input} value={form.publishing_ngay_gui || ""} onChange={(e) => update("publishing_ngay_gui", e.target.value)} />
           </Field>
           <Field label="Ngày Ký">
-            <input type="date" className={styles.input} value={form.publishing_ngay_ky || ""} onChange={(e) => update("publishing_ngay_ky", e.target.value)} />
+            <DateInput className={styles.input} value={form.publishing_ngay_ky || ""} onChange={(e) => update("publishing_ngay_ky", e.target.value)} />
           </Field>
         </div>
         <p style={{ color: "var(--text-faint)", fontSize: 12, marginTop: -8, marginBottom: 0 }}>

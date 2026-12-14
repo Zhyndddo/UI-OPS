@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../lib/DateInput";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import AppShell from "../../../lib/AppShell";
@@ -659,8 +660,7 @@ function PhaiSinhRow({ ticket, tab, profiles, isExecutorView, relatedRelease, ba
   );
 
   const deadlineBody = (
-    <input
-      type="date"
+    <DateInput
       className={styles.input}
       style={{ padding: "4px 6px", fontSize: 11, width: mobile ? "100%" : undefined, boxSizing: "border-box" }}
       defaultValue={ticket.deadline ? ticket.deadline.slice(0, 10) : ""}

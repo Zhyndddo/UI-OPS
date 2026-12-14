@@ -132,7 +132,7 @@ export default function SecretMessagesPage() {
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 8 }}>
                         <div style={{ fontSize: 11, color: "var(--text-faint)" }}>
-                          {m.sender?.name || "Dev"} · {new Date(m.created_at).toLocaleString()}
+                          {m.sender?.name || "Dev"} · {new Date(m.created_at).toLocaleString("vi-VN")}
                         </div>
                         <button
                           onClick={() => hide(m.id)}
@@ -376,7 +376,7 @@ function SendSecretMessageSection({ profile }) {
           <tbody>
             {visibleMessages.map((m) => (
               <tr key={m.id} style={m.deleted_at ? { opacity: 0.45 } : undefined}>
-                <td style={{ whiteSpace: "nowrap", fontSize: 11 }}>{new Date(m.created_at).toLocaleString()}</td>
+                <td style={{ whiteSpace: "nowrap", fontSize: 11 }}>{new Date(m.created_at).toLocaleString("vi-VN")}</td>
                 <td style={{ fontSize: 12 }}>{recipientLabel(m)}</td>
                 <td style={{ fontSize: 12, maxWidth: 320 }}>
                   {m.message}

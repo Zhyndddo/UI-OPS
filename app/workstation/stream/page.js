@@ -1,5 +1,7 @@
 "use client";
 
+import NumberInput, { groupNumber } from "../../../lib/NumberInput";
+import DateInput from "../../../lib/DateInput";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AppShell from "../../../lib/AppShell";
@@ -665,7 +667,7 @@ function StreamTable({ rows: rawRows, onUpdate, onRemove, onLink, manual, picAss
                     <div style={{ display: "flex", gap: 4 }}>
                       <input className={styles.input} style={{ padding: "3px 6px", fontSize: 11 }} defaultValue={row.metrics.manual_title || ""} placeholder="Title…" onBlur={(e) => onUpdate(row, "manual_title", e.target.value)} />
                       <input className={styles.input} style={{ padding: "3px 6px", fontSize: 11 }} defaultValue={row.metrics.manual_artist || ""} placeholder="Artist…" onBlur={(e) => onUpdate(row, "manual_artist", e.target.value)} />
-                      <input type="date" className={styles.input} style={{ padding: "3px 6px", fontSize: 11 }} defaultValue={row.metrics.manual_release_date || ""} onBlur={(e) => onUpdate(row, "manual_release_date", e.target.value)} />
+                      <DateInput className={styles.input} style={{ padding: "3px 6px", fontSize: 11 }} defaultValue={row.metrics.manual_release_date || ""} onBlur={(e) => onUpdate(row, "manual_release_date", e.target.value)} />
                     </div>
                     <DidSearchField
                       row={row}
@@ -707,10 +709,10 @@ function StreamTable({ rows: rawRows, onUpdate, onRemove, onLink, manual, picAss
                 <td key={key} style={{ padding: "3px 4px", borderLeft: GROUP_START_KEYS.has(key) ? "1px solid var(--border)" : undefined }}>
                   {hasTracks ? (
                     <span title="Tổng của các track bên dưới (tự cộng)" style={{ display: "inline-block", minWidth: 80, padding: "3px 6px", fontSize: 11, fontWeight: 700, color: "var(--text)" }}>
-                      {row.metrics[key] ? `Σ ${row.metrics[key]}` : <span style={{ color: "var(--text-faint)", fontWeight: 400 }}>Σ —</span>}
+                      {row.metrics[key] ? `Σ ${groupNumber(row.metrics[key])}` : <span style={{ color: "var(--text-faint)", fontWeight: 400 }}>Σ —</span>}
                     </span>
                   ) : (
-                  <input
+                  <NumberInput
                     className={styles.input}
                     style={{ padding: "3px 6px", fontSize: 11, width: 80 }}
                     defaultValue={row.metrics[key] || ""}
@@ -749,7 +751,7 @@ function StreamTable({ rows: rawRows, onUpdate, onRemove, onLink, manual, picAss
                   {ALL_METRIC_KEYS.map((key) => (
                     <td key={key} style={{ padding: "3px 4px", borderLeft: GROUP_START_KEYS.has(key) ? "1px solid var(--border)" : undefined }}>
                       {tm ? (
-                        <input
+                        <NumberInput
                           className={styles.input}
                           style={{ padding: "3px 6px", fontSize: 11, width: 80 }}
                           defaultValue={tm[key] || ""}

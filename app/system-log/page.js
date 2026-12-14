@@ -100,7 +100,7 @@ export default function SystemLogPage() {
               <tbody>
                 {visibleRows.map((r) => (
                   <tr key={r.id}>
-                    <td style={{ whiteSpace: "nowrap", fontSize: 11 }}>{new Date(r.created_at).toLocaleString()}</td>
+                    <td style={{ whiteSpace: "nowrap", fontSize: 11 }}>{new Date(r.created_at).toLocaleString("vi-VN")}</td>
                     <td style={{ fontSize: 12, whiteSpace: "nowrap" }}>{r.kind}</td>
                     <td style={{ fontSize: 12, maxWidth: 380 }}>
                       {r.title && <div style={{ fontWeight: 700, marginBottom: 2 }}>{r.title}</div>}
@@ -108,7 +108,7 @@ export default function SystemLogPage() {
                     </td>
                     <td style={{ fontSize: 12, maxWidth: 220 }}>{recipientNames(r.recipient_profile_ids)}</td>
                     <td style={{ fontSize: 11, whiteSpace: "nowrap", color: new Date(r.expires_at) < new Date() ? "var(--text-faint)" : "var(--text)" }}>
-                      {new Date(r.expires_at).toLocaleString()}
+                      {new Date(r.expires_at).toLocaleString("vi-VN")}
                     </td>
                   </tr>
                 ))}

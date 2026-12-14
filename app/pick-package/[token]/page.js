@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { publicSettingsClient } from "../../../lib/publicSettings";
-import { formatDetailText } from "../../../lib/helpers";
+import { formatDetailText, vnDate } from "../../../lib/helpers";
 import { TRO_GIA_BOOKING_SETTING_KEY, DEFAULT_TRO_GIA_BOOKING_ITEMS, parseTroGiaBookingItems } from "../../../lib/troGiaBooking";
 import { useIsMobile } from "../../../lib/useIsMobile";
 import { readMagicLinkThemeLock } from "../../../lib/magicLinkThemeLock";
@@ -1730,7 +1730,7 @@ export default function PickPackagePage() {
                   {milestones.map((m) => (
                     <tr key={m.id}>
                       <td>{m.chart}</td>
-                      <td>{m.entry_date}</td>
+                      <td>{vnDate(m.entry_date)}</td>
                       <td>{m.rank}</td>
                       <td>{m.platform || "—"}</td>
                     </tr>

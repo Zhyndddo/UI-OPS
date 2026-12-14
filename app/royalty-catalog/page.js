@@ -364,7 +364,7 @@ function ReportsQueue() {
               <td style={{ fontSize: 12 }}>{r.catalog?.title || "(deleted)"}<div style={{ color: "var(--text-faint)" }}>{r.catalog?.composer || "—"} / {r.catalog?.lyricist || "—"}</div></td>
               <td style={{ fontSize: 12, maxWidth: 280, whiteSpace: "pre-wrap" }}>{r.note}</td>
               <td style={{ fontSize: 12 }}>{r.reporter?.name || "—"}</td>
-              <td style={{ fontSize: 11, whiteSpace: "nowrap" }}>{new Date(r.created_at).toLocaleString()}</td>
+              <td style={{ fontSize: 11, whiteSpace: "nowrap" }}>{new Date(r.created_at).toLocaleString("vi-VN")}</td>
               <td>
                 <button
                   onClick={() => resolve(r)}

@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../lib/DateInput";
 import AppShell from "../../lib/AppShell";
 import { notifyTeam } from "../../lib/teamNoticeClient";
 import { useEffect, useRef, useState } from "react";
@@ -1287,8 +1288,7 @@ export default function NewReleasePage() {
               <label className={styles.fieldLabel}>
                 Ngày phát hành <span className={styles.required}>*</span>
               </label>
-              <input
-                type="date"
+              <DateInput
                 className={styles.input}
                 value={form.release_date}
                 onChange={(e) => update("release_date", e.target.value)}

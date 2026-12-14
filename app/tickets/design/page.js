@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../lib/DateInput";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AppShell from "../../../lib/AppShell";
@@ -407,7 +408,7 @@ export default function DesignList() {
                 <p style={{ fontSize: 12, color: "var(--text-faint)", marginTop: 0 }}>Expected Deadline and PIC are both required.</p>
                 <div className={styles.field}>
                   <label className={styles.fieldLabel}>Expected Deadline</label>
-                  <input type="date" className={styles.input} value={processModal.deadline} onChange={(e) => setProcessModal((m) => ({ ...m, deadline: e.target.value }))} />
+                  <DateInput className={styles.input} value={processModal.deadline} onChange={(e) => setProcessModal((m) => ({ ...m, deadline: e.target.value }))} />
                 </div>
                 <div className={styles.field}>
                   <label className={styles.fieldLabel}>PIC</label>
@@ -511,8 +512,7 @@ function DesignRow({ ticket, platforms, types, sizes, profiles, isExecutorView, 
       <td style={{ fontSize: 12 }}>{status === "REQUEST" ? (proposedPicName || "—") : ""}</td>
       <td>
         {isExecutorView || isDev || isAdmin ? (
-          <input
-            type="date"
+          <DateInput
             className={styles.input}
             style={{ padding: "4px 6px", fontSize: 11 }}
             defaultValue={ticket.deadline ? ticket.deadline.slice(0, 10) : ""}

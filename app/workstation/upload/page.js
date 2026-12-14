@@ -10,6 +10,7 @@ import SonyPublishLockRow from "../../../lib/SonyPublishLockRow";
 import { useSonyPublishDids } from "../../../lib/useSonyPublishDids";
 import TypeSwitcher from "../../../lib/TypeSwitcher";
 import UrlField from "../../../lib/UrlField";
+import TgLinkNoticeButton from "../../../lib/TgLinkNoticeButton";
 import LinkLbmSourceBadge from "../../../lib/LinkLbmSourceBadge";
 import StatusCounter from "../../../lib/StatusCounter";
 import { sortByReleaseDateDesc, isThisWeekOrNext, filterProfilesByTeam, autoAssignBatch } from "../../../lib/workstationHelpers";
@@ -599,6 +600,7 @@ function UploadRow({ release, picIds, isOverride, profiles, highlight, dateHighl
       </td>
       <td style={{ minWidth: 180, ...missingHighlightStyle(drafts.link_share) }}>
         <UrlField styles={styles} value={drafts.link_share} onChange={(v) => setDrafts((d) => ({ ...d, link_share: v }))} onBlur={() => onUpdateField(release, "link_share", drafts.link_share)} />
+        <TgLinkNoticeButton styles={styles} releaseId={release.id} kind="link_share" value={release.link_share} />
       </td>
       {/* No highlight while needs_update disables this field — it isn't
           actually editable right now, so flagging it "missing" would be

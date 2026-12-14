@@ -78,7 +78,7 @@ export default function SystemMessagesPage() {
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 8 }}>
                     <div style={{ fontSize: 11, color: "var(--text-faint)" }}>
-                      {new Date(m.created_at).toLocaleString()}
+                      {new Date(m.created_at).toLocaleString("vi-VN")}
                     </div>
                     <button
                       onClick={() => hide(m.id)}

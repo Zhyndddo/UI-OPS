@@ -23,7 +23,7 @@ import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder 
 import { runLinkIntake, linkNoticeLines } from "../../../lib/linkIntake";
 import { altEmailList } from "../../../lib/rightsAltEmail";
 
-export const maxDuration = 30;
+export const maxDuration = 60;   // Round 814 — was 30: replace-submit (two Drive uploads + email + notices) could pass it and answer 504
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" };
 // Round 741 — {master:true,...} -> "Bản ghi, Biểu diễn, Tác giả" for the log sheet (was "[object Object]")
@@ -346,30 +346,28 @@ export async function POST(request) {
     if (isPdf && url && secret) {
       const ascii = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
       const filename = `KhaiBao_${ascii(rel?.did) || "public"}_${ascii(d.song_title) || "song"}_${Date.now()}.pdf`;
-      const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 22000);
-      try {
-        const res = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", signal: ctrl.signal,
-          body: JSON.stringify({ secret, filename, mimeType: "application/pdf", dataBase64: b64, subfolder: "rights-declarations" }) });
-        const j = await res.json().catch(() => null);
-        if (j?.ok && j.url) pdfUrl = j.url;
-      } catch (e) { /* the declaration is still saved; AR sees "no PDF" */ } finally { clearTimeout(timer); }
-      if (ib64) {
+      // Round 814 — the two PDFs go to Drive AT THE SAME TIME and the product-folder copies too (was one after the other: up to 22+22+25+25 s, past the 30 s limit -> 504 on replace)
+      const post = async (name, data, ms) => {
+        const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), ms);
         try {
-          const ctrl2 = new AbortController(); const timer2 = setTimeout(() => ctrl2.abort(), 22000);
-          const res2 = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", signal: ctrl2.signal,
-            body: JSON.stringify({ secret, filename: filename.replace(/^KhaiBao_/, "ThongTinPhatHanh_"), mimeType: "application/pdf", dataBase64: ib64, subfolder: "rights-declarations" }) });
-          const j2 = await res2.json().catch(() => null); clearTimeout(timer2);
-          if (j2?.ok && j2.url) infoPdfUrl = j2.url;
-        } catch (e) { /* ignore: the file is still emailed */ }
-      }
+          const res = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", signal: ctrl.signal,
+            body: JSON.stringify({ secret, filename: name, mimeType: "application/pdf", dataBase64: data, subfolder: "rights-declarations" }) });
+          const j = await res.json().catch(() => null);
+          return j?.ok && j.url ? j.url : null;
+        } catch (e) { return null; /* the declaration is still saved; AR sees "no PDF" / the file is still emailed */ } finally { clearTimeout(timer); }
+      };
+      const [u1, u2] = await Promise.all([post(filename, b64, 18000), ib64 ? post(filename.replace(/^KhaiBao_/, "ThongTinPhatHanh_"), ib64, 18000) : Promise.resolve(null)]);
+      pdfUrl = u1; if (u2) infoPdfUrl = u2;
       // Round 725: product already known -> the PDF also goes into that product's own Drive folder (never blocks the submit)
       if (pdfUrl && rel?.id) {
         try {
           await createReleaseFolder(supabaseAdmin, rel.id);
           const rp = await resolveReleasePath(supabaseAdmin, rel.id);
           if (rp.ok) {
-            await callDrive({ action: "releaseSaveFile", ...rp.path, fileName: `Khai bao ban quyen - ${d.song_title || "bai hat"}.pdf`, mimeType: "application/pdf", dataBase64: b64 }, 25000);
-            if (ib64) await callDrive({ action: "releaseSaveFile", ...rp.path, fileName: infoFileName(info || { song_title: d.song_title, performer: d.performer }) + ".pdf", mimeType: "application/pdf", dataBase64: ib64 }, 25000);
+            await Promise.all([
+              callDrive({ action: "releaseSaveFile", ...rp.path, fileName: `Khai bao ban quyen - ${d.song_title || "bai hat"}.pdf`, mimeType: "application/pdf", dataBase64: b64 }, 20000),
+              ib64 ? callDrive({ action: "releaseSaveFile", ...rp.path, fileName: infoFileName(info || { song_title: d.song_title, performer: d.performer }) + ".pdf", mimeType: "application/pdf", dataBase64: ib64 }, 20000) : Promise.resolve(null),
+            ]);
           }
         } catch (e) { /* ignore */ }
       }

@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../../lib/DateInput";
 import AppShell from "../../../../lib/AppShell";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -98,7 +99,7 @@ export default function NewNewreleaseUploadTicket() {
             </div>
             <div className={styles.field}>
               <label className={styles.fieldLabel}>Deadline</label>
-              <input type="date" className={styles.input} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+              <DateInput className={styles.input} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
             </div>
           </div>
           <div className={styles.field}>

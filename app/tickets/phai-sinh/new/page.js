@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../../lib/DateInput";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -324,7 +325,7 @@ export default function PhaiSinhNewTicket() {
               </div>
               <div className={styles.field}>
                 <label className={styles.fieldLabel}>Deadline (Hạn Cuối)</label>
-                <input type="date" className={styles.input} value={deadline} onChange={(e) => handleDeadlineChange(e.target.value)} />
+                <DateInput className={styles.input} value={deadline} onChange={(e) => handleDeadlineChange(e.target.value)} />
                 {!isBatch && (
                   <p style={{ color: "var(--text-faint)", fontSize: 11, marginTop: 4, marginBottom: 0 }}>
                     If not picked, defaults to taking Release Date as deadline.
@@ -435,7 +436,7 @@ export default function PhaiSinhNewTicket() {
 
                   <div className={styles.field}>
                     <label className={styles.fieldLabel}>Release Date</label>
-                    <input type="date" className={styles.input} value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} />
+                    <DateInput className={styles.input} value={releaseDate} onChange={(e) => setReleaseDate(e.target.value)} />
                   </div>
                   <div className={styles.field}>
                     <label className={styles.fieldLabel}>Release Time</label>

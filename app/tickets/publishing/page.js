@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../lib/DateInput";
 import AppShell from "../../../lib/AppShell";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -211,8 +212,7 @@ export default function PublishingList() {
                       />
                     </td>
                     <td>
-                      <input
-                        type="date"
+                      <DateInput
                         className={styles.input}
                         style={{ padding: "4px 8px", fontSize: 11 }}
                         value={rel?.publishing_ngay_gui || ""}
@@ -221,8 +221,7 @@ export default function PublishingList() {
                       />
                     </td>
                     <td>
-                      <input
-                        type="date"
+                      <DateInput
                         className={styles.input}
                         style={{ padding: "4px 8px", fontSize: 11 }}
                         value={rel?.publishing_ngay_ky || ""}

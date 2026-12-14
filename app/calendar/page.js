@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../lib/DateInput";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AppShell from "../../lib/AppShell";
@@ -438,7 +439,7 @@ export default function CalendarPage() {
             <div>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
                 <button type="button" className={styles.btnSecondary} onClick={() => shiftDay(-1)}>‹</button>
-                <input type="date" className={styles.input} style={{ maxWidth: 170 }} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+                <DateInput className={styles.input} style={{ maxWidth: 170 }} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
                 <button type="button" className={styles.btnSecondary} onClick={() => shiftDay(1)}>›</button>
                 <button type="button" className={styles.btnSecondary} onClick={() => setDay(localDateStr(new Date()))}>Hôm nay</button>
                 <span style={{ fontSize: 12, color: "var(--text-faint)" }}>{fmtDate(day)} · {dayReleases.filter((r) => matchesQuery(r, query)).length} release</span>

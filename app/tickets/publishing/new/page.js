@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../../lib/DateInput";
 import { resolveProfilesByEmail } from "../../../../lib/pingNotification";
 import AppShell from "../../../../lib/AppShell";
 import { useEffect, useState } from "react";
@@ -150,7 +151,7 @@ export default function NewPublishingTicket() {
             </div>
             <div className={styles.field}>
               <label className={styles.fieldLabel}>Deadline</label>
-              <input type="date" className={styles.input} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+              <DateInput className={styles.input} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
             </div>
             {/* Round 290 — Composer, per explicit request, free text for
                 now. Mirrors the release detail page's own gate_publishing

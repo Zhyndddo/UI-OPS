@@ -1,5 +1,6 @@
 "use client";
 
+import NumberInput from "../../lib/NumberInput";
 import { useEffect, useMemo, useState } from "react";
 import AppShell from "../../lib/AppShell";
 import { supabase } from "../../lib/supabaseClient";
@@ -1294,8 +1295,7 @@ function MediaBookingPricingSection() {
             <label className={styles.fieldLabel} style={{ fontSize: 12, margin: 0 }}>{categoryName}</label>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {savedKey === `cat:${categoryName}` && <span style={{ color: "var(--success-fg)", fontSize: 11 }}>Saved</span>}
-              <input
-                type="number"
+              <NumberInput decimal
                 className={styles.input}
                 style={{ width: 120 }}
                 defaultValue={prices.categories[categoryName] ?? ""}
@@ -1319,8 +1319,7 @@ function MediaBookingPricingSection() {
                   <label className={styles.fieldLabel} style={{ fontSize: 12, margin: 0, fontWeight: 400 }}>{metric}</label>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     {savedKey === `ads:${adBrand}:${metric}` && <span style={{ color: "var(--success-fg)", fontSize: 11 }}>Saved</span>}
-                    <input
-                      type="number"
+                    <NumberInput decimal
                       className={styles.input}
                       style={{ width: 120 }}
                       defaultValue={prices.ads[adBrand]?.[metric] ?? ""}
@@ -1343,8 +1342,7 @@ function MediaBookingPricingSection() {
             <label className={styles.fieldLabel} style={{ fontSize: 12, margin: 0 }}>{addonName}</label>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {savedKey === `addon:${addonName}` && <span style={{ color: "var(--success-fg)", fontSize: 11 }}>Saved</span>}
-              <input
-                type="number"
+              <NumberInput decimal
                 className={styles.input}
                 style={{ width: 120 }}
                 defaultValue={prices.addons?.[addonName] ?? ""}
@@ -2257,7 +2255,7 @@ function SessionsSection() {
 
   function fmtWhen(iso) {
     if (!iso) return "Never signed in";
-    return new Date(iso).toLocaleString();
+    return new Date(iso).toLocaleString("vi-VN");
   }
 
   return (

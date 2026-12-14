@@ -1,10 +1,12 @@
 "use client";
 
+import NumberInput from "../../../lib/NumberInput";
+import DateInput from "../../../lib/DateInput";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AppShell from "../../../lib/AppShell";
 import { supabase } from "../../../lib/supabaseClient";
-import { fmtDate, fetchAllRows } from "../../../lib/helpers";
+import { fmtDate, vnDate, fetchAllRows } from "../../../lib/helpers";
 import TypeSwitcher from "../../../lib/TypeSwitcher";
 import { useIsMobile } from "../../../lib/useIsMobile";
 import { useAuth } from "../../../lib/AuthContext";
@@ -1576,7 +1578,7 @@ function ImplementPanel({ styles, onSaved }) {
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
         <div className={styles.field} style={{ width: 160 }}>
           <label className={styles.fieldLabel}>Date</label>
-          <input type="date" className={styles.input} value={form.entry_date} onChange={(e) => set("entry_date", e.target.value)} />
+          <DateInput className={styles.input} value={form.entry_date} onChange={(e) => set("entry_date", e.target.value)} />
         </div>
         <div className={styles.field} style={{ flex: 1, minWidth: 140 }}>
           <label className={styles.fieldLabel}>DID (optional)</label>
@@ -1607,7 +1609,7 @@ function ImplementPanel({ styles, onSaved }) {
           <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 6 }}>Logged just now (this session) — also in the Log tab:</div>
           {justAdded.map((r, i) => (
             <div key={i} style={{ fontSize: 12, padding: "6px 10px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ color: "var(--text-faint)" }}>{r.entry_date}</span>
+              <span style={{ color: "var(--text-faint)" }}>{vnDate(r.entry_date)}</span>
               <span>{r.platform ? `${r.platform} — ` : ""}{r.chart}</span>
               <span style={{ color: "var(--text-muted)" }}>{r.track_title}{r.artist ? ` · ${r.artist}` : ""}</span>
             </div>
@@ -1668,8 +1670,8 @@ function ViralPostRow({ row, onChange, onRemove, canRemove, styles, platformOpti
         />
       </td>
       <td><input className={styles.input} style={{ width: 220, fontSize: 12 }} value={row.url} onChange={set("url")} placeholder="https://…" /></td>
-      <td><input className={styles.input} style={{ width: 90, fontSize: 12 }} type="number" value={row.views} onChange={set("views")} placeholder="0" /></td>
-      <td><input className={styles.input} style={{ width: 90, fontSize: 12 }} type="number" value={row.reactions} onChange={set("reactions")} placeholder="0" /></td>
+      <td><NumberInput className={styles.input} style={{ width: 90, fontSize: 12 }} value={row.views} onChange={set("views")} placeholder="0" /></td>
+      <td><NumberInput className={styles.input} style={{ width: 90, fontSize: 12 }} value={row.reactions} onChange={set("reactions")} placeholder="0" /></td>
       <td>
         {canRemove && (
           <button

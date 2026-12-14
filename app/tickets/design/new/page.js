@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../../lib/DateInput";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -226,7 +227,7 @@ export default function NewDesignTicket() {
               </div>
               <div className={styles.field}>
                 <label className={styles.fieldLabel}>Expected Deadline</label>
-                <input type="date" className={styles.input} value={expectedDeadline} onChange={(e) => setExpectedDeadline(e.target.value)} />
+                <DateInput className={styles.input} value={expectedDeadline} onChange={(e) => setExpectedDeadline(e.target.value)} />
                 <p style={{ fontSize: 11, marginTop: 4, marginBottom: 0, color: urgentByDeadline ? "var(--error-fg)" : "var(--text-faint)" }}>
                   {urgentByDeadline
                     ? `⚠ Sooner than ${minDeadline} — this will be marked Urgent.`

@@ -1,5 +1,6 @@
 "use client";
 
+import NumberInput from "../../../lib/NumberInput";
 import MonthGridPicker from "../../../lib/MonthGridPicker";
 import { TikTokBookingDetailPopup, SnapshotPopup } from "../../../lib/CostMktPopups";
 import { useEffect, useMemo, useState } from "react";
@@ -1880,11 +1881,11 @@ function MonthNumberCell({ field, installment, activeIdx, base, onSave, onSaveBa
   const num = (v) => (v === "" ? null : Number(v));
   return (
     <td key={activeIdx} className={styles.flipFace}>
-      <input className={styles.input} style={{ width: 90, fontSize: 12 }} type="number" title={`${field.label} for this month`} value={local}
+      <NumberInput decimal negative className={styles.input} style={{ width: 90, fontSize: 12 }} title={`${field.label} for this month`} value={local}
         onChange={(e) => setLocal(e.target.value)} onBlur={() => onSave(num(local))} />
       <div style={{ display: "flex", alignItems: "center", gap: 3, marginTop: 3, fontSize: 10, color: "var(--text-faint)" }} title="Typed before months were added. Counts in the All view only; a picked month shows that month only.">
         base
-        <input className={styles.input} style={{ width: 62, fontSize: 10, padding: "1px 4px" }} type="number" value={localBase}
+        <NumberInput decimal negative className={styles.input} style={{ width: 62, fontSize: 10, padding: "1px 4px" }} value={localBase}
           onChange={(e) => setLocalBase(e.target.value)} onBlur={() => onSaveBase(num(localBase))} />
       </div>
     </td>

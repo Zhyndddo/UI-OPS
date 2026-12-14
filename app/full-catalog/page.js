@@ -1,5 +1,6 @@
 "use client";
 
+import { vnDate } from "../../lib/helpers";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell from "../../lib/AppShell";
 import { supabase } from "../../lib/supabaseClient";
@@ -247,7 +248,7 @@ export default function FullCatalogPage() {
                       <td style={td}>{x.id}</td>
                       <td style={td}>{x.title}{x.title_version ? <span style={{ color: "var(--text-faint)" }}> ({x.title_version})</span> : null}</td>
                       <td style={td}>{x.main_artist}{x.featured_artist ? <span style={{ color: "var(--text-faint)" }}> ft. {x.featured_artist}</span> : null}</td>
-                      <td style={td}>{x.product_title}</td><td style={td}>{x.label}</td><td style={td}>{x.isrc}</td><td style={td}>{x.upc}</td><td style={td}>{x.release_date}</td>
+                      <td style={td}>{x.product_title}</td><td style={td}>{x.label}</td><td style={td}>{x.isrc}</td><td style={td}>{x.upc}</td><td style={td}>{vnDate(x.release_date)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -137,7 +137,7 @@ export default function PerformanceSharePage() {
             </div>
           </div>
           <p style={{ color: "var(--text-faint)", fontSize: 12, marginBottom: 0, marginTop: ogImage ? -12 : 0 }}>
-            Live performance rollup — this link expires {link ? new Date(link.expires_at).toLocaleString() : "—"}.
+            Live performance rollup — this link expires {link ? new Date(link.expires_at).toLocaleString("vi-VN") : "—"}.
           </p>
         </div>
         <div style={{ marginBottom: 20 }} />

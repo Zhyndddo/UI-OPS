@@ -1,5 +1,6 @@
 "use client";
 
+import NumberInput from "../../../lib/NumberInput";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { fillMissingCellsAfterClone } from "../../../lib/cloneFillCells";
 import Link from "next/link";
@@ -2763,9 +2764,8 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
                             // brand priced per-entry on the left grid.
                             <div style={{ padding: "4px 8px", fontSize: 12, marginTop: 2, color: "var(--text-faint)" }}>{fmtVnd(line.amount)}</div>
                           ) : (
-                            <input
+                            <NumberInput decimal
                               key={`${line.id}-price`}
-                              type="number"
                               className={styles.input}
                               style={{ display: "block", padding: "4px 8px", fontSize: 12, width: 130, marginTop: 2 }}
                               defaultValue={line.unit_price ?? ""}
@@ -3178,8 +3178,7 @@ function Dot2TargetsPopup({ targets, onSave, onClose }) {
         <h3 style={{ fontSize: 15, fontWeight: 800, margin: "0 0 14px" }}>Targets for this release</h3>
         <div style={{ marginBottom: 12 }}>
           <label style={{ fontSize: 11, color: "var(--text-faint)", display: "block", marginBottom: 4 }}>Creation cần đạt</label>
-          <input
-            type="number"
+          <NumberInput
             className={styles.input}
             style={{ width: "100%", padding: "8px 10px", fontSize: 13 }}
             value={creationTarget}
@@ -3188,8 +3187,7 @@ function Dot2TargetsPopup({ targets, onSave, onClose }) {
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={{ fontSize: 11, color: "var(--text-faint)", display: "block", marginBottom: 4 }}>Số Link Đã Trả Cần Đạt</label>
-          <input
-            type="number"
+          <NumberInput
             className={styles.input}
             style={{ width: "100%", padding: "8px 10px", fontSize: 13 }}
             value={linksPaidTarget}

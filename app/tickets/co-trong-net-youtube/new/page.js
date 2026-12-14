@@ -1,5 +1,6 @@
 "use client";
 
+import DateInput from "../../../../lib/DateInput";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -127,19 +128,19 @@ export default function CoTrongNetYoutubeNewTicket() {
             <div className={styles.grid2}>
               <div className={styles.field}>
                 <label className={styles.fieldLabel}>Teaser</label>
-                <input type="datetime-local" className={styles.input} value={draft.teaser} onChange={(e) => update("teaser", e.target.value)} />
+                <DateInput withTime className={styles.input} value={draft.teaser} onChange={(e) => update("teaser", e.target.value)} />
               </div>
               <div className={styles.field}>
                 <label className={styles.fieldLabel}>Official</label>
-                <input type="datetime-local" className={styles.input} value={draft.official} onChange={(e) => update("official", e.target.value)} />
+                <DateInput withTime className={styles.input} value={draft.official} onChange={(e) => update("official", e.target.value)} />
               </div>
               <div className={styles.field}>
                 <label className={styles.fieldLabel}>Short — Từ Ngày</label>
-                <input type="date" className={styles.input} value={draft.shortFrom} onChange={(e) => update("shortFrom", e.target.value)} />
+                <DateInput className={styles.input} value={draft.shortFrom} onChange={(e) => update("shortFrom", e.target.value)} />
               </div>
               <div className={styles.field}>
                 <label className={styles.fieldLabel}>Short — Đến Ngày</label>
-                <input type="date" className={styles.input} value={draft.shortTo} onChange={(e) => update("shortTo", e.target.value)} />
+                <DateInput className={styles.input} value={draft.shortTo} onChange={(e) => update("shortTo", e.target.value)} />
               </div>
             </div>
 

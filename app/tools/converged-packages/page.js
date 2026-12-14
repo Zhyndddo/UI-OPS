@@ -1,5 +1,6 @@
 "use client";
 
+import NumberInput from "../../../lib/NumberInput";
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import AppShell from "../../../lib/AppShell";
@@ -291,8 +292,7 @@ function ConvergedLineRow({ packageName, line, category, brand, note, isFirstOfP
         />
       </td>
       <td>
-        <input
-          type="number"
+        <NumberInput decimal
           value={unitPrice}
           onChange={(e) => { setUnitPrice(e.target.value); setSaved(false); }}
           style={{

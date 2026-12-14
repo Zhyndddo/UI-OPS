@@ -113,7 +113,7 @@ export default function CostReportPage() {
           </table>
         </div>
         <p style={{ color: "#888", fontSize: 11, marginTop: 12 }}>
-          Frozen snapshot · {row.title} · created {new Date(row.created_at).toLocaleString()}{row.created_by ? ` by ${row.created_by}` : ""}. Numbers don't change after this point.
+          Frozen snapshot · {row.title} · created {new Date(row.created_at).toLocaleString("vi-VN")}{row.created_by ? ` by ${row.created_by}` : ""}. Numbers don't change after this point.
         </p>
       </div>
     </div>
