@@ -21,6 +21,7 @@ import { infoFileName } from "../../../lib/releaseInfoDocs";
 import { logAndNotifyDeclaration } from "../../../lib/tgFormNotice";
 import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder } from "../../../lib/releaseDriveFolder";
 import { runLinkIntake, linkNoticeLines } from "../../../lib/linkIntake";
+import { altEmailList } from "../../../lib/rightsAltEmail";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -66,7 +67,7 @@ async function checkDup(request, ip, sp) {
   if (tk.length < 2) return NextResponse.json(out, { headers: noStore });
   try {
     const { data } = await supabaseAdmin.from("rights_declarations").select("id, contact_email").eq("title_key", tk).eq("artist_key", ak).in("status", ["pending", "confirmed"]).order("created_at", { ascending: false }).limit(1);
-    if (data?.[0]) { out.declared = true; out.masked = data[0].contact_email ? maskEmail(data[0].contact_email) : null; out.claim = sign({ id: data[0].id, x: Date.now() + 30 * 60 * 1000 }, "claim"); }
+    if (data?.[0]) { out.declared = true; out.masked = data[0].contact_email ? maskEmail(data[0].contact_email) : null; out.maskedAlt = (await altEmailList(supabaseAdmin, data[0].id).catch(() => [])).map((x) => maskEmail(x.email)); out.claim = sign({ id: data[0].id, x: Date.now() + 30 * 60 * 1000 }, "claim"); }
   } catch (e) { /* SQL not run yet: no duplicate check */ }
   if (ak) {
     const hits = (await titleCache()).filter((r) => r.tk === tk && r.ak === ak);
@@ -139,11 +140,15 @@ async function dupStep(request, body, ip) {
     await log("view_shown");
     return ok({ view: { song_title: row.song_title || "", composer: row.composer || "", performer: row.performer || "", producer: row.producer || "", mixer: row.mixer || "", owned: row.owned || {}, licensed: row.licensed || {}, licensed_until: row.licensed_until || {}, platforms: row.platforms || "", platforms_note: row.platforms_note || "", term: row.term || "", term_note: row.term_note || "", status: row.status, created_at: row.created_at } });
   }
-  if (!row.contact_email) { await log("old_no_email"); return fail("Khai báo cũ không có email để xác nhận. Vui lòng liên hệ VIEENT (AR) để được hỗ trợ.", 400); }
-  const to = row.contact_email, key = `${to.toLowerCase()}|old:${row.id}`, mail = rightsMailer();
+  // Round 811 — besides the email that sent the declaration, AR can allow extra emails (with a recorded reason); a code goes to whichever allowed email is typed
+  const to = String(row.contact_email || "").trim(), alts = (await altEmailList(supabaseAdmin, row.id).catch(() => [])).map((x) => x.email);
+  const allowed = [to.toLowerCase(), ...alts].filter(Boolean);
+  if (!allowed.length) { await log("old_no_email"); return fail("Khai báo cũ không có email để xác nhận. Vui lòng liên hệ VIEENT (AR) để được hỗ trợ.", 400); }
+  const key = `old:${row.id}`, mail = rightsMailer();
   if (!mail) return fail("Hệ thống email chưa được cấu hình. Vui lòng báo VIEENT.", 503);
 
   if (body.action === "copy") {
+    if (!to) return fail("Khai báo cũ không có email gốc để gửi bản sao. Hãy chọn xoá khai báo cũ và nhập email đã được VIEENT cho phép.", 400);
     if (countHits("rd-copy:" + row.id) >= 3 || countHits("rd-copy-ip:" + ip) >= 6) return fail("Đã gửi quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     addHit("rd-copy:" + row.id); addHit("rd-copy-ip:" + ip);
     try { await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to, subject: `VIEENT — Bản sao khai báo bản quyền: ${row.song_title}`.slice(0, 150), html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người vừa yêu cầu xem lại khai báo bản quyền đã gửi bằng email này:</p>${rightsText(row)}<p style="font-size:12px;color:#666">Nếu không phải bạn yêu cầu, bạn có thể bỏ qua email này.</p></div>` }); }
@@ -157,14 +162,14 @@ async function dupStep(request, body, ip) {
   if (body.action === "old_code") {
     if (countHits("rd-old:" + row.id + ip) >= 5) return fail("Nhập sai quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     const typed = String(body.typed_email || "").trim().toLowerCase();
-    if (typed !== to.toLowerCase()) { addHit("rd-old:" + row.id + ip); await log("old_email_mismatch", { reason, detail: { typed: maskEmail(typed) } }); return fail("Email không khớp với email đã dùng để khai báo.", 400); }
+    if (!allowed.includes(typed)) { addHit("rd-old:" + row.id + ip); await log("old_email_mismatch", { reason, detail: { typed: maskEmail(typed) } }); return fail("Email không khớp với email đã dùng để khai báo.", 400); }
     if (countHits("rd-oldotp:" + row.id) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     addHit("rd-oldotp:" + row.id);
     const { challenge, code } = newChallenge(key);
-    try { await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to, subject: `VIEENT — Mã xác nhận xoá khai báo bản quyền: ${code}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người yêu cầu xoá khai báo bản quyền ca khúc <b>${esc(row.song_title)}</b> để khai báo lại. Mã xác nhận:</p><p style="font-size:30px;font-weight:800;letter-spacing:6px">${code}</p><p>Lý do được ghi: ${esc(reason)}</p><p>Mã có hiệu lực 10 phút. Nếu không phải bạn, hãy bỏ qua email này — khai báo cũ vẫn được giữ.</p></div>` }); }
+    try { await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to: typed, subject: `VIEENT — Mã xác nhận xoá khai báo bản quyền: ${code}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người yêu cầu xoá khai báo bản quyền ca khúc <b>${esc(row.song_title)}</b> để khai báo lại. Mã xác nhận:</p><p style="font-size:30px;font-weight:800;letter-spacing:6px">${code}</p><p>Lý do được ghi: ${esc(reason)}</p><p>Mã có hiệu lực 10 phút. Nếu không phải bạn, hãy bỏ qua email này — khai báo cũ vẫn được giữ.</p></div>` }); }
     catch (e) { console.error("[rights-declaration] old code mail failed:", e.message); return fail("Không gửi được email mã xác nhận. Vui lòng thử lại.", 502); }
-    await log("delete_requested", { reason, detail: { to: maskEmail(to) } });
-    return ok({ challenge });
+    await log("delete_requested", { reason, detail: { to: maskEmail(typed), alt: typed !== to.toLowerCase() } });
+    return ok({ challenge, masked: maskEmail(typed) });
   }
   // old_verify
   const cc = readChallenge(body.challenge);

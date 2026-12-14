@@ -21,6 +21,7 @@ import { labelKey, labelSearchText } from "../../../../lib/labelName";
 import { infoFileName } from "../../../../lib/releaseInfoDocs";
 import { saveInfoDocs } from "../../../../lib/releaseInfoDocsSave";
 import { rightsRejectedSplit, infoRejectedSplit } from "../../../../lib/rejectArchive";
+import { altEmailsFor, altEmailList, ALT_EMAIL_RE } from "../../../../lib/rightsAltEmail";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -152,7 +153,8 @@ export async function GET(request) {
   const ids = [...new Set((data || []).map((r) => r.release_id).filter(Boolean))];
   const { data: rels } = ids.length ? await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, drive_link").in("id", ids) : { data: [] };
   const byId = Object.fromEntries((rels || []).map((r) => [r.id, r]));
-  return NextResponse.json({ rows: (data || []).map((r) => ({ ...r, release: byId[r.release_id] || null })) }, { headers: noStore });
+  const alts = await altEmailsFor(supabaseAdmin, (data || []).map((r) => r.id)).catch(() => new Map());   // Round 811 — extra emails AR allowed
+  return NextResponse.json({ rows: (data || []).map((r) => ({ ...r, release: byId[r.release_id] || null, alt_emails: alts.get(r.id) || [] })) }, { headers: noStore });
 }
 
 const emptyEntry = () => ({ owner: "", validFrom: "", validTo: "", noTimeLimit: false, contract: "", note: "", fullyHeld: "" });
@@ -321,6 +323,23 @@ export async function POST(request) {
     catch (e) { return NextResponse.json({ error: "Không gửi được email: " + e.message }, { status: 502, headers: noStore }); }
     await lg("link_resent", { detail: { to: maskEmail(to) } });
     return NextResponse.json({ ok: true }, { headers: noStore });
+  }
+  if (body.action === "alt_email_add" || body.action === "alt_email_remove") {   // Round 811 — AR allows another email to change / delete this declaration (reason recorded)
+    const email = String(body.email || "").trim().toLowerCase();
+    if (!ALT_EMAIL_RE.test(email) || email.length > 120) return NextResponse.json({ error: "Email không hợp lệ." }, { status: 400, headers: noStore });
+    const cur = await altEmailList(supabaseAdmin, row.id);
+    if (body.action === "alt_email_add") {
+      const reason = String(body.reason || "").trim().slice(0, 500);
+      if (reason.length < 3) return NextResponse.json({ error: "Nhập lý do (ít nhất 3 ký tự) — lý do được ghi lại." }, { status: 400, headers: noStore });
+      if (email === String(row.contact_email || "").trim().toLowerCase()) return NextResponse.json({ error: "Đây đã là email dùng để khai báo." }, { status: 400, headers: noStore });
+      if (cur.some((x) => x.email === email)) return NextResponse.json({ error: "Email này đã được thêm." }, { status: 400, headers: noStore });
+      if (cur.length >= 5) return NextResponse.json({ error: "Tối đa 5 email thêm cho mỗi khai báo." }, { status: 400, headers: noStore });
+      await lg("alt_email_added", { reason, detail: { email } });
+    } else {
+      if (!cur.some((x) => x.email === email)) return NextResponse.json({ error: "Email này chưa được thêm." }, { status: 400, headers: noStore });
+      await lg("alt_email_removed", { reason: String(body.reason || "").trim().slice(0, 500) || null, detail: { email } });
+    }
+    return NextResponse.json({ ok: true, alt_emails: await altEmailList(supabaseAdmin, row.id) }, { headers: noStore });
   }
   if (body.action === "reject" || body.action === "reopen") {
     if (row.status === "superseded") return NextResponse.json({ error: "Khai báo này đã bị thay thế bởi bản mới." }, { status: 400, headers: noStore });
