@@ -18,6 +18,7 @@ import LoadingSkeleton from "../../../lib/LoadingSkeleton";
 import { logTicketStatusChange, logPicReassign } from "../../../lib/auditLog";
 import PicTagInput, { picIdsOfTicket, picNamesOf } from "../../../lib/PicTagInput";
 import { rosterQuery } from "../../../lib/roster";
+import { splitShareParts } from "../../../lib/splitShareText";
 
 // Bespoke (not the generic TicketListPage) per explicit request — "reuse
 // the current phụ lục template" (dual view + 4 status tabs, same visual
@@ -159,6 +160,7 @@ export default function SplitShareTicketList() {
               <thead>
                 <tr>
                   <th>Release</th>
+                  <th>Split % theo label</th>
                   <th>PIC</th>
                   <th>Status</th>
                   <th>Ngày Set</th>
@@ -189,6 +191,12 @@ export default function SplitShareTicketList() {
                           <span>Release {t.data?.releaseId} (not found)</span>
                         )}
                         {rel && <button type="button" title="Open the split-share note (copy button inside)" onClick={(ev) => { ev.stopPropagation(); setOpenTicket(t); }} style={{ marginLeft: 8, background: "none", border: "1px solid var(--border)", borderRadius: 6, cursor: "pointer", fontSize: 12, padding: "1px 6px" }}>📝</button>}
+                      </td>
+                      <td style={{ fontSize: 12, lineHeight: 1.5 }}>
+                        {/* Round 808 — each label and the % it gets, straight from the product's split share entries */}
+                        {splitShareParts(rel?.split_share_entries).length === 0 ? <span style={{ color: "var(--text-faint)" }}>—</span> : splitShareParts(rel.split_share_entries).map((p, i) => (
+                          <div key={i}><b>{p.label}</b> <span style={{ color: "var(--text-muted)" }}>{p.pct ? `${p.pct}%` : "?"}</span></div>
+                        ))}
                       </td>
                       <td>
                         {isExecutorView && t.status === tab?.status_options?.[0] ? (

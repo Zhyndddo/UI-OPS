@@ -1,0 +1,10 @@
+import * as XLSX from "xlsx";
+import { buildYearEnd } from "../../lib/yearEnd.js";
+import { yearEndSheets } from "../../lib/yearEndSheets.js";
+const db = { from() { const q = { select: () => q, gte: () => q, lte: () => q, lt: () => q, order: () => q, range: () => Promise.resolve({ data: [{ id: "1", did: "D1", release_date: "2026-03-03", main_artist: "An", genre: "Pop", single_album_ep: "Single", title: "T", label: "L" }], error: null }) }; return q; } };
+const d = await buildYearEnd(db, 2026);
+const wb = XLSX.utils.book_new();
+for (const s of yearEndSheets(d)) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s.rows), s.name.slice(0, 31));
+XLSX.writeFile(wb, "_to_delete/t808y/out.xlsx");
+const back = XLSX.readFile("_to_delete/t808y/out.xlsx");
+console.log(back.SheetNames.length, back.SheetNames.slice(0, 7).join("|"));
