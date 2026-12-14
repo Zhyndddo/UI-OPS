@@ -3653,20 +3653,20 @@ function CopyrightsTab({ form, update, onSave, saving, onCopyrightChange, saveCo
       <RightsDeclarationBlock styles={styles} releaseId={form.id} declaration={form.rights_declaration} />
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, margin: "-8px 0 20px", cursor: "pointer" }}>
         <input type="checkbox" data-switch checked={!!form.rights_fully_held} onChange={(e) => saveFullyHeld(e.target.checked)} />
-        Fully held <span style={{ fontWeight: 400, color: "var(--text-faint)", fontSize: 12 }}>— {form.rights_fully_held ? "true: we hold all the rights" : "false"}</span>
+        Nắm toàn bộ quyền <span style={{ fontWeight: 400, color: "var(--text-faint)", fontSize: 12 }}>— {form.rights_fully_held ? "đúng: VIEENT nắm toàn bộ quyền" : "chưa"}</span>
       </label>
       {/* Round 92 — AR's own general note for the product, per explicit
           request ("count as the AR team note for the product note") —
           not itself part of the copyright data, just living on this tab
           since that's where it was asked for. Plain text, staged/saved
           the same way as every other field on this tab (releases.ar_product_note). */}
-      <div className={styles.subheading} style={{ marginTop: 0 }}>AR Note</div>
+      <div className={styles.subheading} style={{ marginTop: 0 }}>Ghi chú AR</div>
       <textarea
         className={styles.input}
         style={{ width: "100%", boxSizing: "border-box", minHeight: 70, resize: "vertical", fontFamily: "inherit", marginBottom: 20 }}
         value={form.ar_product_note || ""}
         onChange={(e) => update("ar_product_note", e.target.value)}
-        placeholder="General AR note for this product…"
+        placeholder="Ghi chú chung của AR cho sản phẩm này…"
       />
 
       {/* Round 105 — the release-wide checklist is Single-only now. Per
@@ -3682,7 +3682,7 @@ function CopyrightsTab({ form, update, onSave, saving, onCopyrightChange, saveCo
           only reads every track for EP/Album). */}
       {isSingle && (
         <>
-          <div className={styles.subheading}>Copyright Checklist</div>
+          <div className={styles.subheading}>Checklist bản quyền</div>
           {/* Round 109 — "if the product isn't an EP or Album, just show 1
               combo... no need to show the track name" — a single synthetic
               row (a Single has exactly 1 track sharing the release's own

@@ -125,6 +125,18 @@ const rightsText = (row) => {
   const L = (o) => RIGHTS.filter((r) => o?.[r.key]).map((r) => r.vi).join(", ") || "—";
   return `<table style="border-collapse:collapse;font-size:13px">${[["Bài hát", row.song_title], ["Sáng tác", row.composer], ["Trình bày", row.performer], ["Producer", row.producer], ["Mixer", row.mixer], ["Quyền sở hữu", L(row.owned)], ["Quyền được cấp phép", L(row.licensed)], ["Nền tảng", row.platforms === "all" ? "Tất cả" : row.platforms_note || "Một số"], ["Thời hạn đăng tải", row.term === "perpetual" ? "Vĩnh viễn" : `Có thời hạn ${row.term_note || ""}`], ["Người gửi", row.signer_name], ["Chức vụ", row.signer_role || row.info?.sender_role || "—"], ["Email", row.contact_email || "—"], ["Ngày khai báo", new Date(row.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })]].map(([k, v]) => `<tr><td style="padding:3px 12px 3px 0;color:#666">${k}</td><td style="padding:3px 0"><b>${esc(v || "—")}</b></td></tr>`).join("")}</table>${row.pdf_url ? `<p><a href="${esc(row.pdf_url)}">Mở bản PDF đã khai báo</a></p>` : ""}`;
 };
+// Round 812 — VIEENT staff may unlock with the internal email they sign in to the app with (profiles.email); the log then names who did it.
+async function staffByEmail(email) {
+  const e = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(e)) return null;
+  try {
+    const { data } = await supabaseAdmin.from("profiles").select("id, name, email, role").ilike("email", e.replace(/[\\%_]/g, (m) => "\\" + m)).limit(1);
+    const p = data?.[0];
+    return p && String(p.email || "").trim().toLowerCase() === e ? p : null;
+  } catch { return null; }
+}
+const staffActor = (p) => (p ? `staff:${p.name || p.email}`.slice(0, 120) : undefined);
+
 async function dupStep(request, body, ip) {
   const c = unsign(body.claim, "claim");
   if (!c || c.x < Date.now()) return fail("Phiên đã hết hạn. Vui lòng nhập lại tên bài hát để kiểm tra.", 400);
@@ -162,13 +174,14 @@ async function dupStep(request, body, ip) {
   if (body.action === "old_code") {
     if (countHits("rd-old:" + row.id + ip) >= 5) return fail("Nhập sai quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     const typed = String(body.typed_email || "").trim().toLowerCase();
-    if (!allowed.includes(typed)) { addHit("rd-old:" + row.id + ip); await log("old_email_mismatch", { reason, detail: { typed: maskEmail(typed) } }); return fail("Email không khớp với email đã dùng để khai báo.", 400); }
+    const staff = allowed.includes(typed) ? null : await staffByEmail(typed);
+    if (!allowed.includes(typed) && !staff) { addHit("rd-old:" + row.id + ip); await log("old_email_mismatch", { reason, detail: { typed: maskEmail(typed) } }); return fail("Email không khớp với email đã dùng để khai báo.", 400); }
     if (countHits("rd-oldotp:" + row.id) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     addHit("rd-oldotp:" + row.id);
-    const { challenge, code } = newChallenge(key);
+    const { challenge, code } = newChallenge(`${key}:${typed}`);   // the code is bound to the typed email
     try { await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to: typed, subject: `VIEENT — Mã xác nhận xoá khai báo bản quyền: ${code}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người yêu cầu xoá khai báo bản quyền ca khúc <b>${esc(row.song_title)}</b> để khai báo lại. Mã xác nhận:</p><p style="font-size:30px;font-weight:800;letter-spacing:6px">${code}</p><p>Lý do được ghi: ${esc(reason)}</p><p>Mã có hiệu lực 10 phút. Nếu không phải bạn, hãy bỏ qua email này — khai báo cũ vẫn được giữ.</p></div>` }); }
     catch (e) { console.error("[rights-declaration] old code mail failed:", e.message); return fail("Không gửi được email mã xác nhận. Vui lòng thử lại.", 502); }
-    await log("delete_requested", { reason, detail: { to: maskEmail(typed), alt: typed !== to.toLowerCase() } });
+    await log("delete_requested", { reason, actor: staffActor(staff), detail: { to: maskEmail(typed), alt: typed !== to.toLowerCase(), ...(staff ? { internal: true, profile_id: staff.id } : {}) } });
     return ok({ challenge, masked: maskEmail(typed) });
   }
   // old_verify
@@ -177,9 +190,11 @@ async function dupStep(request, body, ip) {
   if (ATT.size > 500) ATT.clear();
   const tries = (ATT.get(cc.n) || 0) + 1; ATT.set(cc.n, tries);
   if (tries > 5) return fail("Nhập sai quá nhiều lần. Vui lòng gửi lại mã mới.", 429);
-  if (!codeMatches(cc, key, body.code)) return fail("Mã không đúng.", 400);
+  const typedV = String(body.typed_email || "").trim().toLowerCase();
+  if (!typedV || !codeMatches(cc, `${key}:${typedV}`, body.code)) return fail("Mã không đúng.", 400);
   ATT.delete(cc.n);
-  await log("delete_verified", { reason });
+  const staffV = allowed.includes(typedV) ? null : await staffByEmail(typedV);
+  await log("delete_verified", { reason, actor: staffActor(staffV), detail: staffV ? { internal: true, profile_id: staffV.id } : undefined });
   return ok({ replaceToken: sign({ id: row.id, tk: row.title_key, ak: row.artist_key, reason, x: Date.now() + 60 * 60 * 1000 }, "replace") });
 }
 

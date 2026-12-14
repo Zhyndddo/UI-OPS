@@ -24,10 +24,11 @@ async function loadRelease(id) {
 async function productPrefill(id) {
   const out = {};
   const t = (v) => String(v == null ? "" : v).trim();
-  for (const cols of ["credit_producer, credit_mixer, credit_lyricist, feature_artist, genre, release_time, single_album_ep", "credit_producer, credit_mixer, feature_artist, genre, release_time, single_album_ep", "feature_artist, genre, release_time, single_album_ep"]) {
+  for (const cols of ["label, credit_producer, credit_mixer, credit_lyricist, feature_artist, genre, release_time, single_album_ep", "label, credit_producer, credit_mixer, feature_artist, genre, release_time, single_album_ep", "label, feature_artist, genre, release_time, single_album_ep"]) {
     try {
       const { data, error } = await supabaseAdmin.from("releases").select(cols).eq("id", id).maybeSingle();
       if (error || !data) continue;
+      if (t(data.label)) out.label = t(data.label);
       if (t(data.credit_producer)) out.producer = t(data.credit_producer);
       if (t(data.credit_mixer)) out.mixer = t(data.credit_mixer);
       if (t(data.credit_lyricist)) out.lyricist = t(data.credit_lyricist);
