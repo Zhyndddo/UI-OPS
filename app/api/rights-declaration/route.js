@@ -131,6 +131,14 @@ async function dupStep(request, body, ip) {
   if (!row || !["pending", "confirmed"].includes(row.status)) return fail("Khai báo cũ không còn hiệu lực. Vui lòng tải lại trang.", 404);
   const song_key = `${row.title_key}|${row.artist_key}`;
   const log = (action, extra = {}) => logRights(supabaseAdmin, { song_key, declaration_id: row.id, ticket_id: row.ticket_id, action, ip, ...extra });
+  // Round 806 — "xem lại bản đã khai báo": shown on screen (read-only, greyed) instead of emailed. Only the declaration itself — never the contact email,
+  // right-holder, signer or proof — so a person who merely typed the same title + artist does not get private details.
+  if (body.action === "view") {
+    if (countHits("rd-view-ip:" + ip) >= 20) return fail("Đã xem quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
+    addHit("rd-view-ip:" + ip);
+    await log("view_shown");
+    return ok({ view: { song_title: row.song_title || "", composer: row.composer || "", performer: row.performer || "", producer: row.producer || "", mixer: row.mixer || "", owned: row.owned || {}, licensed: row.licensed || {}, licensed_until: row.licensed_until || {}, platforms: row.platforms || "", platforms_note: row.platforms_note || "", term: row.term || "", term_note: row.term_note || "", status: row.status, created_at: row.created_at } });
+  }
   if (!row.contact_email) { await log("old_no_email"); return fail("Khai báo cũ không có email để xác nhận. Vui lòng liên hệ VIEENT (AR) để được hỗ trợ.", 400); }
   const to = row.contact_email, key = `${to.toLowerCase()}|old:${row.id}`, mail = rightsMailer();
   if (!mail) return fail("Hệ thống email chưa được cấu hình. Vui lòng báo VIEENT.", 503);
@@ -229,7 +237,7 @@ export async function POST(request) {
   try { body = await request.json(); } catch (e) { return NextResponse.json({ error: "Dữ liệu không hợp lệ." }, { status: 400, headers: noStore }); }
   if (body.website) return NextResponse.json({ ok: true, fake: true }, { headers: noStore });   // honeypot
   if (body.action === "send_code" || body.action === "verify" || body.action === "attest") return otpStep(request, body, ip);
-  if (["copy", "old_code", "old_verify"].includes(body.action)) return dupStep(request, body, ip);   // Round 645
+  if (["copy", "view", "old_code", "old_verify"].includes(body.action)) return dupStep(request, body, ip);   // Round 645
   // No token = the one public link: the declaration is saved unlinked and AR picks the product when confirming.
   let rel = null;
   if (body.token) {
