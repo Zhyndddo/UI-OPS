@@ -19,6 +19,34 @@ async function loadRelease(id) {
   const { data } = await supabaseAdmin.from("releases").select("id, title, main_artist, publishing_composer, release_date").eq("id", id).maybeSingle();
   return data || null;
 }
+// Round 811 — extra product data used only to PRE-FILL the blank form (never overrides what the artist already saved). Each query is
+// best-effort, so a column that does not exist yet (SQL not run) just leaves that part empty.
+async function productPrefill(id) {
+  const out = {};
+  const t = (v) => String(v == null ? "" : v).trim();
+  for (const cols of ["credit_producer, credit_mixer, credit_lyricist, feature_artist, genre, release_time, single_album_ep", "credit_producer, credit_mixer, feature_artist, genre, release_time, single_album_ep", "feature_artist, genre, release_time, single_album_ep"]) {
+    try {
+      const { data, error } = await supabaseAdmin.from("releases").select(cols).eq("id", id).maybeSingle();
+      if (error || !data) continue;
+      if (t(data.credit_producer)) out.producer = t(data.credit_producer);
+      if (t(data.credit_mixer)) out.mixer = t(data.credit_mixer);
+      if (t(data.credit_lyricist)) out.lyricist = t(data.credit_lyricist);
+      if (t(data.feature_artist)) out.featuring = t(data.feature_artist);
+      if (t(data.genre)) out.genre = t(data.genre);
+      if (/^\d{2}:\d{2}/.test(t(data.release_time))) out.release_time = t(data.release_time).slice(0, 5);
+      if (["Single", "EP", "Album"].includes(t(data.single_album_ep))) out.release_type = t(data.single_album_ep);
+      break;
+    } catch { /* try the smaller column list */ }
+  }
+  if (out.release_type === "EP" || out.release_type === "Album") {
+    try {
+      const { data } = await supabaseAdmin.from("release_tracks").select("track_name, sort_order").eq("release_id", id).order("sort_order");
+      const names = (data || []).map((r) => t(r.track_name)).filter(Boolean).slice(0, 60);
+      if (names.length) out.tracks = names;
+    } catch { /* no tracklist */ }
+  }
+  return out;
+}
 
 export async function GET(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
@@ -42,7 +70,7 @@ export async function GET(request) {
     const { data } = await supabaseAdmin.from("release_info_forms").select("answers, status").eq("release_id", id).maybeSingle();
     if (data) saved = { answers: data.answers, status: data.status };
   } catch { /* SQL not run yet */ }
-  return NextResponse.json({ release: { title: rel.title || "", performer: rel.main_artist || "", composer: rel.publishing_composer || "", release_date: rel.release_date || "" }, saved, genres: await genreOptions() }, { headers: noStore });
+  return NextResponse.json({ release: { title: rel.title || "", performer: rel.main_artist || "", composer: rel.publishing_composer || "", release_date: rel.release_date || "" }, product: saved ? null : await productPrefill(id), saved, genres: await genreOptions() }, { headers: noStore });
 }
 
 export async function POST(request) {

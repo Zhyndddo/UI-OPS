@@ -1,0 +1,17 @@
+import { productPatch } from "../../lib/ReleaseInfoSections.js";
+import { GENRE_OPTIONS } from "../../lib/releaseGenres.js";
+const base = { producer: "", mixer: "Đã có", lyricist: "", featuring: "", release_time: "", release_type: "", genres: ["", ""], tracks: [{ title: "" }, { title: "" }] };
+const out = (c, m) => console.log(c ? "PASS" : "FAIL", m);
+const g0 = GENRE_OPTIONS[0].value;
+let r = productPatch({ producer: "P", mixer: "M", lyricist: "L", featuring: "F", release_time: "19:30", release_type: "EP", genre: g0.toUpperCase(), tracks: ["A", "B", "C"] }, base, GENRE_OPTIONS);
+out(r.producer === "P" && r.lyricist === "L" && r.featuring === "F" && r.release_time === "19:30", "fills empty boxes");
+out(r.mixer === "Đã có", "never overwrites a filled box");
+out(r.genres[0] === g0, "genre matched case-insensitively: " + r.genres[0]);
+out(r.release_type === "EP" && r.tracks.length === 3 && r.tracks[2].title === "C", "EP tracklist filled");
+r = productPatch({ release_type: "Single", tracks: ["X"] }, base, GENRE_OPTIONS);
+out(r.tracks.length === 2 && r.tracks[0].title === "", "Single: tracks untouched");
+r = productPatch({ genre: "Không có thể loại này" }, base, GENRE_OPTIONS);
+out(r.genres.every((x) => !x), "unknown genre ignored");
+out(productPatch(null, base, []) === base, "null product is a no-op");
+r = productPatch({ release_type: "EP", tracks: ["N1"] }, { ...base, tracks: [{ title: "đã gõ" }] }, []);
+out(r.tracks[0].title === "đã gõ", "typed tracks kept");
