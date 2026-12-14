@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { findExistingLabel } from "../../../../lib/nameDedupe";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
 import { infoRejectedSplit } from "../../../../lib/rejectArchive";
+import { heldReleaseIds, dropHeld } from "../../../../lib/heldReleases";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -45,6 +46,7 @@ export async function GET(request) {
   let query = supabaseAdmin.from("release_info_forms").select("*").order("updated_at", { ascending: false }).limit(rejSplit ? 1000 : 200);
   if (list !== "all") query = query.eq("status", list === "archived" ? "rejected" : list);
   let { data, error } = await query;
+  if (!error) data = dropHeld(data, await heldReleaseIds(supabaseAdmin));   // Round 818 — a product on hold takes its info forms out of the list
   if (!error && rejSplit) { const sp = await infoRejectedSplit(supabaseAdmin); const keep = new Set(list === "archived" ? sp.archived : sp.active); data = (data || []).filter((r) => keep.has(r.id)).slice(0, 200); }
   if (error) return bad(/relation|schema cache|does not exist/i.test(error.message || "") ? "Chưa chạy SQL của Round 695/697." : error.message, 500);
   let rows = await withReleases(data);

@@ -33,7 +33,7 @@ import { useAuth } from "../../../lib/AuthContext";
 // Round 300/302 added the first one — see updateArPic below — so
 // logPicReassign is now imported too.
 import { logTicketCreate, logTicketStatusChange, logPicReassign } from "../../../lib/auditLog";
-import { isDev, seesAllTeams, isAdminOrAbove, canViewSubteamSummaryColumn, SUBTEAM_TAG_TEAM, canViewReleaseTags, canEditReleaseTags, canViewReleaseArPicReadOnly, canEditReleaseArPic } from "../../../lib/permissions";
+import { isDev, seesAllTeams, isAdminOrAbove, canViewSubteamSummaryColumn, SUBTEAM_TAG_TEAM, canViewReleaseTags, canEditReleaseTags, canViewReleaseArPicReadOnly, canEditReleaseArPic, canHoldRelease } from "../../../lib/permissions";
 import { ReleaseTagsRow, effectiveReleaseTags, getCategoryTag, getFreeTags, releaseTagInfo, releaseTagPillClass, resolveLblTag, effectiveSubteamTags, setSubteamTagValue, toggledSubteamTags } from "../../../lib/releaseTags";
 import { filterProfilesByTeam } from "../../../lib/workstationHelpers";
 import { rosterQuery } from "../../../lib/roster";
@@ -67,6 +67,7 @@ import styles from "../../shared.module.css";
 
 import LoadingSkeleton from "../../../lib/LoadingSkeleton";
 import ReleaseChangeLog from "../../../lib/ReleaseChangeLog";
+import ReleaseHoldTab from "../../../lib/ReleaseHoldTab";   // Round 817
 const TABS = [
   { key: "overview", label: "Tổng Hợp" },
   { key: "copyrights", label: "Copyrights" },
@@ -1874,26 +1875,7 @@ export default function ReleaseDetailPage() {
   // unconditionally, regardless of the ticket's current status, since this
   // is an admin override rather than a "wait for Marketing to finish
   // first" resend.
-  // Round 669 — cancel a product (the artist pulled out): hidden from the dashboard counters/lists, calendar, workstations, Friday. Reversible.
-  async function cancelProduct() {
-    if (!canEditReleaseArPic(profile) || release?.cancelled_at) return;
-    const reason = window.prompt(`Cancel "${form.title || form.did}"? The artist pulled out, so it stops counting everywhere (dashboard, calendar, workstations, Friday). You can restore it later.\n\nReason (optional):`);
-    if (reason === null) return;
-    const patch = { cancelled_at: new Date().toISOString(), cancel_reason: reason.trim() || null, cancelled_by: profile?.id || null };
-    const { error: cErr } = await supabase.from("releases").update(patch).eq("id", id);
-    if (cErr) { window.alert("Cancel failed: " + cErr.message + (/column|schema/i.test(cErr.message) ? " (run sql/pending/add-round669-cancel-product.sql)" : "")); return; }
-    setRelease((r) => ({ ...r, ...patch }));
-    supabase.from("audit_log").insert({ actor: profile?.id, action: "cancel", entity: "release", entity_id: id, field: "cancelled_at", before_val: null, after_val: patch.cancel_reason || "cancelled" }).then(() => {}, () => {});
-  }
-  async function restoreProduct() {
-    if (!canEditReleaseArPic(profile) || !release?.cancelled_at) return;
-    if (!window.confirm(`Restore "${form.title || form.did}"? It counts again everywhere.`)) return;
-    const patch = { cancelled_at: null, cancel_reason: null, cancelled_by: null };
-    const { error: cErr } = await supabase.from("releases").update(patch).eq("id", id);
-    if (cErr) { window.alert("Restore failed: " + cErr.message); return; }
-    setRelease((r) => ({ ...r, ...patch }));
-    supabase.from("audit_log").insert({ actor: profile?.id, action: "restore", entity: "release", entity_id: id, field: "cancelled_at", before_val: "cancelled", after_val: null }).then(() => {}, () => {});
-  }
+  // Round 817 — cancel / pend / restore moved to the "Dừng sản phẩm" tab (lib/ReleaseHoldTab.js): email code, tickets hidden, OPS notified.
 
   async function resetToDealing() {
     if (!canResetToDealing) return;
@@ -2003,8 +1985,8 @@ export default function ReleaseDetailPage() {
 
           {release?.cancelled_at && (
             <div style={{ background: "rgba(255,80,80,0.14)", border: "1px solid rgba(255,80,80,0.45)", color: "#ff8a8a", borderRadius: 8, padding: "8px 12px", fontSize: 12, marginBottom: 12, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <b>CANCELLED</b> — not counted anywhere{release.cancel_reason ? ` · ${release.cancel_reason}` : ""}
-              {canEditReleaseArPic(profile) && <button type="button" onClick={restoreProduct} style={{ marginLeft: "auto", background: "none", border: "1px solid currentColor", color: "inherit", borderRadius: 6, padding: "3px 10px", fontSize: 11, cursor: "pointer" }}>Restore product</button>}
+              <b>{release.hold_status === "pending" ? "PENDING — tạm dừng" : "CANCELLED"}</b> — not counted anywhere{release.cancel_reason ? ` · ${release.cancel_reason}` : ""}
+              {canHoldRelease(profile) && <button type="button" onClick={() => setTab("hold")} style={{ marginLeft: "auto", background: "none", border: "1px solid currentColor", color: "inherit", borderRadius: 6, padding: "3px 10px", fontSize: 11, cursor: "pointer" }}>Mở lại / xem trạng thái</button>}
             </div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 20, alignItems: "start", marginBottom: 20 }}>
@@ -2012,8 +1994,8 @@ export default function ReleaseDetailPage() {
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
                 <div className={styles.eyebrow} style={{ marginBottom: 0 }}>{form.did || "—"}</div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                {canEditReleaseArPic(profile) && !release?.cancelled_at && (
-                  <button type="button" onClick={cancelProduct} title="The artist pulled out — stop counting this product" style={{ background: "none", border: "1px solid rgba(255,80,80,0.5)", color: "#ff6b6b", borderRadius: 6, padding: "3px 10px", fontSize: 11, cursor: "pointer" }}>✕ Cancel product</button>
+                {canHoldRelease(profile) && !release?.cancelled_at && (
+                  <button type="button" onClick={() => setTab("hold")} title="Tạm dừng hoặc hủy sản phẩm (cần mã email)" style={{ background: "none", border: "1px solid rgba(255,80,80,0.5)", color: "#ff6b6b", borderRadius: 6, padding: "3px 10px", fontSize: 11, cursor: "pointer" }}>⛔ Dừng sản phẩm</button>
                 )}
                 {/* Round 300/302 — the Releases dashboard's own PIC, AR
                     team (releases.ar_pic_profile_id — see updateArPic
@@ -2125,7 +2107,8 @@ export default function ReleaseDetailPage() {
                     release) and only needs quick-glance access there, not
                     up here too. Both fields are still reachable from the
                     URL tab below. */}
-                <LinkPill label="Promotion Package" href={firstUrl(form.promotion_package_url)} />
+                <LinkPill label={/^(PENDING|CANCELED)$/.test(form.promotion_package_url || "") ? `Promotion Package: ${form.promotion_package_url}` : "Promotion Package"} href={firstUrl(form.promotion_package_url)} />
+                {release?.cancelled_at && <span title={release.cancel_reason || ""} style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 6, background: "rgba(255,80,80,0.15)", color: "#ff8a8a", border: "1px solid rgba(255,80,80,0.45)" }}>{release.hold_status === "pending" ? "⏸ PENDING" : "🛑 CANCELED"}</span>}
               </div>
             </div>
 
@@ -2136,7 +2119,7 @@ export default function ReleaseDetailPage() {
           {saved && <div className={styles.successBox}>Saved.</div>}
 
           <div className={styles.tabBar}>
-            {TABS.map((t) => (
+            {[...TABS, ...(canHoldRelease(profile) ? [{ key: "hold", label: release?.cancelled_at ? (release?.hold_status === "pending" ? "⏸ Dừng sản phẩm" : "🛑 Dừng sản phẩm") : "Dừng sản phẩm" }] : [])].map((t) => (   // Round 817 — tab for AR team lead and above
               <button
                 key={t.key}
                 className={`${styles.tabBtn} ${tab === t.key ? styles.tabBtnActive : ""}`}
@@ -2239,6 +2222,9 @@ export default function ReleaseDetailPage() {
         {tab === "pre_release" && <PreReleaseTab form={form} update={update} onSave={saveTab} saving={saving} />}
         {tab === "streaming_milestone" && <StreamingMilestoneTab form={form} />}
         {tab === "tasklist" && <TasklistTab form={form} bookingEntries={bookingEntries} />}
+        {tab === "hold" && canHoldRelease(profile) && release && (
+          <ReleaseHoldTab styles={styles} release={release} profile={profile} onApplied={(patch) => setRelease((r) => ({ ...r, ...patch }))} />
+        )}
         {isDev(profile) && <ReleaseChangeLog releaseId={id} />}
       </div>
       </div>
@@ -4381,7 +4367,10 @@ function StreamingMilestoneTab({ form }) {
           Milestone section mirrors this same placement. */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
         <span className={styles.fieldLabel}>Promotion Package</span>
-        {form.promotion_package_url ? (
+        {form.cancelled_at && <span title={form.cancel_reason || ""} style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 6, background: "rgba(255,80,80,0.15)", color: "#ff8a8a", border: "1px solid rgba(255,80,80,0.45)" }}>{form.hold_status === "pending" ? "⏸ PENDING" : "🛑 CANCELED"}</span>}
+        {/^(PENDING|CANCELED)$/.test(form.promotion_package_url || "") ? (
+          <span title="Sản phẩm đang dừng — giá trị cũ được giữ lại và trả về khi mở lại (tab Dừng sản phẩm)" style={{ fontSize: 12, fontWeight: 700, color: "#ff8a8a" }}>{form.promotion_package_url}</span>
+        ) : form.promotion_package_url ? (
           <a href={form.promotion_package_url} target="_blank" rel="noopener noreferrer" title="Open Promotion Package link" style={{ fontSize: 18 }}>
             🔗
           </a>

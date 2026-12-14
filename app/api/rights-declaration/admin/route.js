@@ -21,6 +21,7 @@ import { labelKey, labelSearchText } from "../../../../lib/labelName";
 import { infoFileName } from "../../../../lib/releaseInfoDocs";
 import { saveInfoDocs } from "../../../../lib/releaseInfoDocsSave";
 import { rightsRejectedSplit, infoRejectedSplit } from "../../../../lib/rejectArchive";
+import { heldReleaseIds, dropHeld } from "../../../../lib/heldReleases";
 import { altEmailsFor, altEmailList, ALT_EMAIL_RE } from "../../../../lib/rightsAltEmail";
 
 export const maxDuration = 30;
@@ -122,13 +123,14 @@ export async function GET(request) {
     return NextResponse.json({ log: lg.data || [], versions: (ds.data || []).map((r) => ({ ...r, contact_email: r.contact_email ? maskEmail(r.contact_email) : null })) }, { headers: noStore });
   }
   if (q.get("counts")) {   // Round 810 — numbers for the ticket tabs and the dashboard chips: still to do, rejected and waiting, archived (rejected, no action for 30 days)
+    const heldIds = await heldReleaseIds(supabaseAdmin);   // Round 818 — products on hold are not counted
     const [pd, ip, rs, is] = await Promise.all([
-      supabaseAdmin.from("rights_declarations").select("id", { count: "exact", head: true }).eq("status", "pending"),
-      supabaseAdmin.from("release_info_forms").select("id", { count: "exact", head: true }).eq("status", "submitted"),
+      supabaseAdmin.from("rights_declarations").select("id, release_id").eq("status", "pending").limit(5000),
+      supabaseAdmin.from("release_info_forms").select("id, release_id").eq("status", "submitted").limit(5000),
       rightsRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
       infoRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
     ]);
-    return NextResponse.json({ rights: { pending: pd.count || 0, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: ip.count || 0, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
+    return NextResponse.json({ rights: { pending: dropHeld(pd.data, heldIds).length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
   }
   const list = q.get("list") || "pending";
   const text = (q.get("q") || "").trim().replace(/[%,()]/g, " ").slice(0, 80);
@@ -149,6 +151,7 @@ export async function GET(request) {
   }
   let { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
+  if (!focusOne) data = dropHeld(data, await heldReleaseIds(supabaseAdmin));   // Round 818 — a product on hold takes its declarations out of the list (a deep link by id still opens)
   if (rejSplit) { const sp = await rightsRejectedSplit(supabaseAdmin); const keep = new Set(list === "archived" ? sp.archived : sp.active); data = (data || []).filter((r) => keep.has(r.id)).slice(0, 200); }
   const ids = [...new Set((data || []).map((r) => r.release_id).filter(Boolean))];
   const { data: rels } = ids.length ? await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, drive_link").in("id", ids) : { data: [] };
