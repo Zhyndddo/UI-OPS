@@ -43,6 +43,43 @@ export default function FullCatalogPage() {
     return j;
   }, []);
 
+  // Round 807 — automatic catalog from the LabelMaster report
+  const [auto, setAuto] = useState(null);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [autoMsg, setAutoMsg] = useState("");
+  const [autoErr, setAutoErr] = useState("");
+  const callAuto = useCallback(async (body) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await fetch("/api/lbm-catalog", { method: "POST", headers: { Authorization: `Bearer ${session?.access_token || ""}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
+    return j;
+  }, []);
+  const loadAuto = useCallback(async () => { try { setAuto(await callAuto({ action: "status" })); } catch (e) { setAutoErr(e.message); } }, [callAuto]);
+  useEffect(() => { if (profile?.role === "dev") loadAuto(); }, [profile, loadAuto]);
+  async function autoDo(kind) {
+    if (autoBusy) return;
+    setAutoBusy(true); setAutoErr(""); setAutoMsg("");
+    try {
+      if (kind === "use_mine") { await callAuto({ action: "use_mine" }); setAutoMsg("Done — the daily run now uses your LabelMaster connection."); }
+      else if (kind === "test") {
+        const j = await callAuto({ action: "test" });
+        setAutoMsg(`Report ${j.report.id}: ${j.report.state}${j.report.completedDate ? `, finished ${vnTime(j.report.completedDate)}` : ""}${j.report.totalRecords ? `, ${Number(j.report.totalRecords).toLocaleString("en-US")} tracks` : ""}.`
+          + (j.http ? ` Download from ${j.host}: HTTP ${j.http.status}${j.http.status === 206 ? " (can resume ✓)" : ""}; header ${j.header || "not read"}${j.sample?.length ? `; first track: ${j.sample[0].title} — ${j.sample[0].artist}` : ""}.` : " The report has no download link yet."));
+      } else {
+        let guard = 0;
+        for (;;) {
+          const j = await callAuto({ action: "run", force: true });
+          if (j.status === "reading") { setAutoMsg(`Reading the report… ${j.total ? Math.round((j.offset / j.total) * 100) : "?"}%`); if (++guard > 40) break; await loadAuto(); continue; }
+          setAutoMsg(j.status === "done" ? `Done — ${Number(j.tracks).toLocaleString("en-US")} tracks in the catalog, ${Number(j.removed || 0).toLocaleString("en-US")} removed.` : j.status === "busy" ? "Another run is still going — try again in a minute." : `Status: ${j.status}`);
+          break;
+        }
+        loadMeta();
+      }
+    } catch (e) { setAutoErr(e.message); }
+    setAutoBusy(false); loadAuto();
+  }
+
   const loadMeta = useCallback(async () => {
     try { const j = await call({ action: "status" }); setMeta(j.meta); setMetaErr(""); } catch (e) { setMetaErr(e.message); }
   }, [call]);
@@ -141,6 +178,32 @@ export default function FullCatalogPage() {
               {meta.counts && <div style={{ color: "var(--text-faint)" }}>{Object.entries(meta.counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${Number(v).toLocaleString("en-US")}`).join(" · ")}</div>}
             </div>
           )}
+        </div>
+
+        <div style={card}>
+          <div style={{ fontWeight: 800, marginBottom: 4 }}>Automatic — from LabelMaster report {auto?.reportId || 497}</div>
+          <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 8 }}>
+            Every morning (08:00–10:50 Vietnam time) the server reads the scheduled track report straight from LabelMaster with the connection of the person chosen below, and updates this catalog by itself — your computer does not need to be on. The manual upload below stays as a fallback.
+          </div>
+          <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+            <div>Uses the connection of: <b>{auto?.who || "nobody yet"}</b>{auto?.isMine ? " (you)" : ""}</div>
+            {auto?.state && auto.state.stage !== "idle" && (
+              <div style={{ color: "var(--text-faint)" }}>
+                Last run: <b>{auto.state.stage}</b>{auto.state.day ? ` · ${auto.state.day}` : ""}
+                {auto.state.stage === "reading" && auto.state.total_bytes ? ` · ${Math.round((auto.state.byte_offset / auto.state.total_bytes) * 100)}%` : ""}
+                {auto.state.rows_ok ? ` · ${Number(auto.state.rows_ok).toLocaleString("en-US")} read (${Number(auto.state.added).toLocaleString("en-US")} new, ${Number(auto.state.updated).toLocaleString("en-US")} changed)` : ""}
+                {auto.state.last_error ? <span style={{ color: "var(--error-fg)" }}> · {auto.state.last_error}</span> : null}
+              </div>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+            <button type="button" style={btnGhost} disabled={autoBusy || !auto?.mineConnected} onClick={() => autoDo("use_mine")} title={auto?.mineConnected ? "" : "Connect LabelMaster first (the LabelMaster card on any release)"}>Use my LabelMaster connection</button>
+            <button type="button" style={btnGhost} disabled={autoBusy} onClick={() => autoDo("test")}>Test (writes nothing)</button>
+            <button type="button" style={btn} disabled={autoBusy || !auto?.who} onClick={() => autoDo("run")}>Run now</button>
+          </div>
+          {autoBusy && <div style={{ marginTop: 8, fontSize: 13 }}>Working…</div>}
+          {autoMsg && <div style={{ marginTop: 8, fontSize: 13, color: "var(--success-fg)", fontWeight: 700 }}>{autoMsg}</div>}
+          {autoErr && <div style={{ marginTop: 8, background: "var(--error-bg)", color: "var(--error-fg)", fontSize: 13, padding: "6px 12px", borderRadius: 6 }}>{autoErr}</div>}
         </div>
 
         <div style={card}>

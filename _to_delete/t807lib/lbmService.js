@@ -1,0 +1,1 @@
+export async function withLbm(db, pid, fn) { const L = globalThis.__lbm; return fn(async (name) => { if (name === "download_reports_get_download_report") return L.report; return "https://prod-dsp-media-assets.s3-accelerate.amazonaws.com/x/file.csv?X-Amz-Signature=abc"; }); }
