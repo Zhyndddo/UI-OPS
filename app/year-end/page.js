@@ -69,7 +69,7 @@ export default function YearEndPage() {
       <div style={{ maxWidth: 1100, margin: "0 auto", padding: "16px 16px 40px" }}>
         <h2 style={{ margin: "0 0 4px" }}>Year-end report</h2>
         <div style={{ color: "var(--text-faint)", fontSize: 13, marginBottom: 14 }}>
-          Tổng kết năm (VIEENT ON RECORD). Mọi số liệu lấy từ database của app; bấm tạo để tính lại, rồi xuất Excel. Số do app chưa lưu (Monthly Listeners, Subs, Followers, sự kiện, Rising Star) để trống cho team nhập.
+          Tổng kết năm (VIEENT ON RECORD). Mọi số liệu lấy từ database của app; bấm tạo để tính lại, rồi xuất Excel. Số do app chưa lưu (Subs, Followers, sự kiện, Rising Star) để trống cho team nhập.
         </div>
         <div style={{ ...card, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <label style={{ fontSize: 13 }}>Năm <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value) || year)} style={{ width: 90, marginLeft: 6, padding: 6, borderRadius: 6, border: "1px solid var(--border)", background: "transparent", color: "inherit" }} /></label>
@@ -111,7 +111,7 @@ export default function YearEndPage() {
             )}
             {tab === "artist" && (
               <div style={card}>
-                <Table head={["#", "Nghệ sĩ", "Dự án", "Cũ / Mới", "Spotify streams"]} rows={data.artist.top.map((a) => [a.n, a.name, a.releases, a.isNew ? "Mới" : "Cũ", a.spotifyStreams ? shortCount(a.spotifyStreams) : ""])} />
+                <Table head={["#", "Nghệ sĩ", "Dự án", "Cũ / Mới", "Spotify streams (nhập tay)", "Streams LBM", "Monthly listeners"]} rows={data.artist.top.map((a) => [a.n, a.name, a.releases, a.isNew ? "Mới" : "Cũ", a.spotifyStreams ? shortCount(a.spotifyStreams) : "", a.lbmStreams != null ? shortCount(a.lbmStreams) : "", a.monthlyListeners != null ? Number(a.monthlyListeners).toLocaleString("en-US") : ""])} />
               </div>
             )}
             {tab === "moment" && (

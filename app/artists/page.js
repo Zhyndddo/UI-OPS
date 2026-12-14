@@ -6,6 +6,7 @@ import { supabase } from "../../lib/supabaseClient";
 import QuickCreate from "../../lib/QuickCreate";
 import { findExistingArtist, isUniqueViolation } from "../../lib/nameDedupe";
 import UrlField from "../../lib/UrlField";
+import NumberInput from "../../lib/NumberInput";
 import Pagination from "../../lib/Pagination";
 import SearchBox from "../../lib/SearchBox";
 import styles from "../shared.module.css";
@@ -32,6 +33,7 @@ const EMPTY = { stage_name: "", real_name: "", email: "", label_id: "" };
 const ARTIST_COLUMNS = [
   "id", "stage_name", "real_name", "email", "note", "label_id",
   "spotify_url", "apple_url", "tiktok_url", "facebook_url", "zing_url", "nct_url",
+  "spotify_monthly_listeners", "spotify_monthly_listeners_at",   // Round 819
 ].join(", ");
 
 // Round 398 — real server-side pagination (see project doc
@@ -157,6 +159,16 @@ export default function ArtistsPage() {
     await supabase.from("artists").update({ [field]: value }).eq("id", artist.id);
   }
 
+  // Round 819 — Spotify monthly listeners: one number + the date it was read (stamped when someone changes the number).
+  async function updateListeners(artist, raw) {
+    const n = String(raw ?? "").replace(/[^\d]/g, "");
+    const val = n === "" ? null : Number(n);
+    if ((artist.spotify_monthly_listeners ?? null) === val) return;
+    const at = val == null ? null : new Date().toISOString().slice(0, 10);
+    setArtists((prev) => prev.map((a) => (a.id === artist.id ? { ...a, spotify_monthly_listeners: val, spotify_monthly_listeners_at: at } : a)));
+    await supabase.from("artists").update({ spotify_monthly_listeners: val, spotify_monthly_listeners_at: at }).eq("id", artist.id);
+  }
+
   async function updateLabel(artist, labelId) {
     const label = labels.find((l) => l.id === labelId);
     setArtists((prev) => prev.map((a) => (a.id === artist.id ? { ...a, label_id: labelId || null, labels: label ? { label_name: label.label_name } : null } : a)));
@@ -244,12 +256,13 @@ export default function ArtistsPage() {
               <tr>
                 <th>Nghệ Danh</th><th>Họ Và Tên</th><th>Email</th><th>Label</th>
                 {DSP_FIELDS.map(([, label]) => <th key={label}>{label}</th>)}
+                <th>Monthly listeners</th>
                 <th>Note</th><th></th>
               </tr>
             </thead>
             <tbody>
               {artists.map((a) => (
-                <ArtistRow key={a.id} artist={a} labels={labels} onUpdateField={updateField} onUpdateLabel={updateLabel} onDelete={deleteArtist} />
+                <ArtistRow key={a.id} artist={a} labels={labels} onUpdateField={updateField} onUpdateListeners={updateListeners} onUpdateLabel={updateLabel} onDelete={deleteArtist} />
               ))}
             </tbody>
           </table>
@@ -263,7 +276,7 @@ export default function ArtistsPage() {
   );
 }
 
-function ArtistRow({ artist, labels, onUpdateField, onUpdateLabel, onDelete }) {
+function ArtistRow({ artist, labels, onUpdateField, onUpdateListeners, onUpdateLabel, onDelete }) {
   const [dspDrafts, setDspDrafts] = useState(() => {
     const initial = {};
     DSP_FIELDS.forEach(([key]) => (initial[key] = artist[key] || ""));
@@ -299,6 +312,10 @@ function ArtistRow({ artist, labels, onUpdateField, onUpdateLabel, onDelete }) {
           />
         </td>
       ))}
+      <td style={{ minWidth: 130 }}>
+        <NumberInput className={styles.input} style={{ padding: "4px 8px", fontSize: 12, width: 110 }} defaultValue={artist.spotify_monthly_listeners ?? ""} onBlur={(e) => onUpdateListeners(artist, e.target.value)} placeholder="—" />
+        {artist.spotify_monthly_listeners_at && <div style={{ fontSize: 10, color: "var(--text-faint)" }}>{String(artist.spotify_monthly_listeners_at).slice(0, 10).split("-").reverse().join("/")}</div>}
+      </td>
       <td>
         <input className={styles.input} style={{ padding: "4px 8px", fontSize: 12, minWidth: 140 }} defaultValue={artist.note || ""} onBlur={(e) => onUpdateField(artist, "note", e.target.value)} />
       </td>
