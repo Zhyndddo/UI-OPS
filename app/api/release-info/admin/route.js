@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { findExistingLabel } from "../../../../lib/nameDedupe";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
+import { infoRejectedSplit } from "../../../../lib/rejectArchive";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -40,9 +41,11 @@ export async function GET(request) {
     return NextResponse.json({ row: data ? (await withReleases([data]))[0] : null }, { headers: noStore });
   }
   const list = q.get("list") || "submitted";
-  let query = supabaseAdmin.from("release_info_forms").select("*").order("updated_at", { ascending: false }).limit(200);
-  if (list !== "all") query = query.eq("status", list);
-  const { data, error } = await query;
+  const rejSplit = list === "rejected" || list === "archived";   // Round 810 — "Rejected" = still waiting, "Archived" = rejected with no action for 30 days
+  let query = supabaseAdmin.from("release_info_forms").select("*").order("updated_at", { ascending: false }).limit(rejSplit ? 1000 : 200);
+  if (list !== "all") query = query.eq("status", list === "archived" ? "rejected" : list);
+  let { data, error } = await query;
+  if (!error && rejSplit) { const sp = await infoRejectedSplit(supabaseAdmin); const keep = new Set(list === "archived" ? sp.archived : sp.active); data = (data || []).filter((r) => keep.has(r.id)).slice(0, 200); }
   if (error) return bad(/relation|schema cache|does not exist/i.test(error.message || "") ? "Chưa chạy SQL của Round 695/697." : error.message, 500);
   let rows = await withReleases(data);
   const text = (q.get("q") || "").trim().toLowerCase();

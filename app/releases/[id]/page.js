@@ -64,6 +64,7 @@ import { ReleaseInfoPanel } from "../../../lib/ReleaseInfoBoard";
 import styles from "../../shared.module.css";
 
 import LoadingSkeleton from "../../../lib/LoadingSkeleton";
+import ReleaseChangeLog from "../../../lib/ReleaseChangeLog";
 const TABS = [
   { key: "overview", label: "Tổng Hợp" },
   { key: "copyrights", label: "Copyrights" },
@@ -2236,6 +2237,7 @@ export default function ReleaseDetailPage() {
         {tab === "pre_release" && <PreReleaseTab form={form} update={update} onSave={saveTab} saving={saving} />}
         {tab === "streaming_milestone" && <StreamingMilestoneTab form={form} />}
         {tab === "tasklist" && <TasklistTab form={form} bookingEntries={bookingEntries} />}
+        {isDev(profile) && <ReleaseChangeLog releaseId={id} />}
       </div>
       </div>
       </div>

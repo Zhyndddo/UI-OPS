@@ -20,6 +20,7 @@ import { callDrive, resolveReleasePath, createReleaseFolder, moveInboxToRelease 
 import { labelKey, labelSearchText } from "../../../../lib/labelName";
 import { infoFileName } from "../../../../lib/releaseInfoDocs";
 import { saveInfoDocs } from "../../../../lib/releaseInfoDocsSave";
+import { rightsRejectedSplit, infoRejectedSplit } from "../../../../lib/rejectArchive";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -119,11 +120,22 @@ export async function GET(request) {
     ]);
     return NextResponse.json({ log: lg.data || [], versions: (ds.data || []).map((r) => ({ ...r, contact_email: r.contact_email ? maskEmail(r.contact_email) : null })) }, { headers: noStore });
   }
+  if (q.get("counts")) {   // Round 810 — numbers for the ticket tabs and the dashboard chips: still to do, rejected and waiting, archived (rejected, no action for 30 days)
+    const [pd, ip, rs, is] = await Promise.all([
+      supabaseAdmin.from("rights_declarations").select("id", { count: "exact", head: true }).eq("status", "pending"),
+      supabaseAdmin.from("release_info_forms").select("id", { count: "exact", head: true }).eq("status", "submitted"),
+      rightsRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
+      infoRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
+    ]);
+    return NextResponse.json({ rights: { pending: pd.count || 0, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: ip.count || 0, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
+  }
   const list = q.get("list") || "pending";
   const text = (q.get("q") || "").trim().replace(/[%,()]/g, " ").slice(0, 80);
-  let query = supabaseAdmin.from("rights_declarations").select("*").order("created_at", { ascending: false }).limit(200);
-  if (q.get("id") && /^[0-9a-f-]{36}$/i.test(q.get("id"))) query = query.eq("id", q.get("id"));   // Round 773: deep link from the Friday notice
-  else if (list !== "all") query = query.eq("status", list);
+  const focusOne = !!(q.get("id") && /^[0-9a-f-]{36}$/i.test(q.get("id")));
+  const rejSplit = !focusOne && (list === "rejected" || list === "archived");   // Round 810 — "Rejected" = still waiting, "Archived" = rejected with no action for 30 days
+  let query = supabaseAdmin.from("rights_declarations").select("*").order("created_at", { ascending: false }).limit(rejSplit ? 1000 : 200);
+  if (focusOne) query = query.eq("id", q.get("id"));   // Round 773: deep link from the Friday notice
+  else if (list !== "all") query = query.eq("status", list === "archived" ? "rejected" : list);
   if (text) {
     const tk = textKey(text);
     // Round 740 — a DID typed in the search also finds its declarations (via the release)
@@ -134,8 +146,9 @@ export async function GET(request) {
     }
     query = query.or(`song_title.ilike.%${text}%,performer.ilike.%${text}%${tk ? `,title_key.ilike.%${tk}%,artist_key.ilike.%${tk}%` : ""}${didIds.length ? `,release_id.in.(${didIds.join(",")})` : ""}`);
   }
-  const { data, error } = await query;
+  let { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
+  if (rejSplit) { const sp = await rightsRejectedSplit(supabaseAdmin); const keep = new Set(list === "archived" ? sp.archived : sp.active); data = (data || []).filter((r) => keep.has(r.id)).slice(0, 200); }
   const ids = [...new Set((data || []).map((r) => r.release_id).filter(Boolean))];
   const { data: rels } = ids.length ? await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, drive_link").in("id", ids) : { data: [] };
   const byId = Object.fromEntries((rels || []).map((r) => [r.id, r]));

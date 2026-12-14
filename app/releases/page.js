@@ -32,6 +32,7 @@ import styles from "../shared.module.css";
 
 import LoadingSkeleton from "../../lib/LoadingSkeleton";
 import { rosterQuery } from "../../lib/roster";
+import { RightsCounterChips } from "../../lib/RightsCounters";
 // Round 417 — Releases dashboard export column set. Deliberately a
 // curated subset of RELEASE_COLUMNS (below), not every raw DB column —
 // this is meant to read as a clean spreadsheet a human opens, not a
@@ -1300,6 +1301,7 @@ export default function ReleasesDashboard() {
               match (see exportMatchingReleases above), not just this
               page's on-screen 25/50/100 rows. */}
           <ExportButton columns={EXPORT_COLUMNS} filename={`releases-export-${dateStr(new Date())}`} fetchRows={exportMatchingReleases} />
+          {(isAdminOrAbove(profile) || profile?.segment === "AR") && <RightsCounterChips />}   {/* Round 810 */}
           {(isAdminOrAbove(profile) || profile?.segment === "AR") && (
             <ExportButton
               label="Missing rights"
