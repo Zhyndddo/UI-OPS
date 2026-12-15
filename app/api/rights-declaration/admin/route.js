@@ -133,7 +133,15 @@ export async function GET(request) {
     ]);
     const psCut = Date.now() - 30 * 86400000, psRows = ps.error ? [] : (ps.data || []);
     const phaiSinh = { pending: psRows.filter((x) => x.status === "new").length, rejected: psRows.filter((x) => x.status === "rejected" && new Date(x.handled_at || x.created_at).getTime() >= psCut).length, archived: psRows.filter((x) => x.status === "rejected" && new Date(x.handled_at || x.created_at).getTime() < psCut).length };
-    return NextResponse.json({ phaiSinh, rights: { pending: dropHeld(pd.data, heldIds).length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
+    // Round 830 — ONE "Sản phẩm mới" number: a product that has both a declaration and an info form counts once
+    const keySet = (...lists) => new Set(lists.flat()).size;
+    const pdRows = dropHeld(pd.data, heldIds), ipRows = dropHeld(ip.data, heldIds);
+    const merged = {
+      pending: keySet(pdRows.map((x) => x.release_id || "d:" + x.id), ipRows.map((x) => x.release_id || "i:" + x.id)),
+      rejected: keySet(rs.activeKeys || [], is.activeKeys || []),
+      archived: keySet(rs.archivedKeys || [], is.archivedKeys || []),
+    };
+    return NextResponse.json({ merged, phaiSinh, rights: { pending: dropHeld(pd.data, heldIds).length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
   }
   const list = q.get("list") || "pending";
   const text = (q.get("q") || "").trim().replace(/[%,()]/g, " ").slice(0, 80);

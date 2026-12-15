@@ -11,6 +11,7 @@ import { loadConn, isConnected } from "../../../../lib/lbmService";
 import { findCandidates, readProduct, productUrl } from "../../../../lib/lbmProduct";
 import { buildDraft, resolveDraft } from "../../../../lib/lbmDraft";
 import { createOnLbm } from "../../../../lib/lbmCreateRun";
+import { logLbm } from "../../../../lib/lbmLog";   // Round 831 — who used LabelMaster (our own log)
 
 export const maxDuration = 45;
 export const dynamic = "force-dynamic";
@@ -93,10 +94,12 @@ export async function POST(request) {
           });
         });
         try { await supabaseAdmin.from("audit_log").insert({ actor: c.me.id, action: "create", entity: "release", entity_id: c.rel.id, field: "lbm_product_id", before_val: null, after_val: String(out.productId) }); } catch { /* best effort */ }
+        await logLbm(supabaseAdmin, { actor: c.me.id, releaseId: c.rel.id, productId: out.productId, action: "create", ok: true });
         const release_patch = { lbm_product_id: out.productId, lbm_status: "Draft", link_lbm: String(c.rel.link_lbm || "").trim() ? c.rel.link_lbm : productUrl(out.productId) };   // Round 801 — the page updates itself with this (no refresh)
         return NextResponse.json({ ok: true, ...out, release_patch, warnings: draft.warnings }, { headers: noStore });
       } catch (e) {
         if (!madeId) await supabaseAdmin.from("releases").update({ lbm_status: null }).eq("id", c.rel.id).eq("lbm_status", "creating");
+        if (e.code !== "not_ready") await logLbm(supabaseAdmin, { actor: c.me.id, releaseId: c.rel.id, productId: e.productId || madeId, action: "create", ok: false });
         if (e.code === "not_ready") return NextResponse.json(b.auto ? { skipped: "not_ready", reasons: [e.message] } : { error: e.message }, { status: b.auto ? 200 : 400, headers: noStore });
         return NextResponse.json({ error: e.message || "Tạo trên LBM không thành công.", productId: e.productId || madeId || null, partial: !!(e.productId || madeId) }, { status: e.code === "auth_expired" ? 401 : 502, headers: noStore });
       }
@@ -111,11 +114,13 @@ export async function POST(request) {
       const { error } = await supabaseAdmin.from("releases").update(patch).eq("id", c.rel.id);
       if (error) return NextResponse.json({ error: "Không lưu được liên kết." }, { status: 500, headers: noStore });
       try { await supabaseAdmin.from("audit_log").insert({ actor: c.me.id, action: "update", entity: "release", entity_id: c.rel.id, field: "lbm_product_id", before_val: c.rel.lbm_product_id ? String(c.rel.lbm_product_id) : null, after_val: String(pid) }); } catch { /* best effort */ }
+      await logLbm(supabaseAdmin, { actor: c.me.id, releaseId: c.rel.id, productId: pid, action: "link", ok: true });
       return NextResponse.json({ ok: true, release_patch: { lbm_product_id: pid, ...(patch.link_lbm ? { link_lbm: patch.link_lbm } : {}) } }, { headers: noStore });
     }
     if (b.action === "unlink") {
       await supabaseAdmin.from("releases").update({ lbm_product_id: null, lbm_status: null, lbm_deliveries: null, lbm_checked_at: null }).eq("id", c.rel.id);
       try { await supabaseAdmin.from("audit_log").insert({ actor: c.me.id, action: "update", entity: "release", entity_id: c.rel.id, field: "lbm_product_id", before_val: c.rel.lbm_product_id ? String(c.rel.lbm_product_id) : null, after_val: null }); } catch { /* best effort */ }
+      await logLbm(supabaseAdmin, { actor: c.me.id, releaseId: c.rel.id, productId: c.rel.lbm_product_id, action: "unlink", ok: true });
       return NextResponse.json({ ok: true }, { headers: noStore });
     }
     return NextResponse.json({ error: "Unknown action." }, { status: 400, headers: noStore });
