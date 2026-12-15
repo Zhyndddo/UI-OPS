@@ -24,7 +24,7 @@ function routesFor(type) {
   return [];
 }
 
-export async function POST(request) {
+async function handle(request) {
   if (!supabaseAdmin) return NextResponse.json({ ok: false, error: "Server not configured." }, { status: 500 });
   const caller = await getCallerProfile(request);
   if (!caller) return NextResponse.json({ ok: false, error: "Not signed in." }, { status: 401 });
@@ -39,11 +39,16 @@ export async function POST(request) {
   const sender = caller.name || caller.email || "";
   let text;
   if (type === "upload_sent") {   // Round 825 — tag the AR PIC and carry the marketing / proposal answers of the partner form
-    const [pic, form] = await Promise.all([
-      picTag(supabaseAdmin, rel.ar_pic_profile_id).catch(() => ""),
-      supabaseAdmin.from("release_info_forms").select("answers, status").eq("release_id", releaseId).in("status", ["submitted", "confirmed"]).order("updated_at", { ascending: false }).limit(1).maybeSingle().then((r) => r.data).catch(() => null),
-    ]);
-    text = uploadSentText(rel, sender, pic, form?.answers || null);
+    let pic = "", answers = null;
+    try {   // the extras never stop the notice itself
+      const [p, form] = await Promise.all([
+        picTag(supabaseAdmin, rel.ar_pic_profile_id).catch(() => ""),
+        supabaseAdmin.from("release_info_forms").select("answers, status").eq("release_id", releaseId).in("status", ["submitted", "confirmed"]).order("updated_at", { ascending: false }).limit(1).maybeSingle().then((r) => r.data).catch(() => null),
+      ]);
+      pic = p; answers = form?.answers || null;
+    } catch (e) { console.error("[team-notice extras]", e.message); }
+    try { text = uploadSentText(rel, sender, pic, answers); }
+    catch (e) { console.error("[team-notice text]", e.message); text = uploadSentText(rel, sender); }
   }
   else {
     let ticketId = UUID.test(String(b?.ticketId || "")) ? String(b.ticketId) : "";
@@ -55,4 +60,10 @@ export async function POST(request) {
   }
   const r = await postNotice(type, text, { onlyIfRouted: true, routes });
   return NextResponse.json(r.ok ? { ok: true, sent: r.sent } : { ok: false, error: r.error }, { status: r.ok ? 200 : 502 });
+}
+
+// Round 827 — any unexpected error answers with the reason (JSON) instead of a bare 500, and lands in the server log
+export async function POST(request) {
+  try { return await handle(request); }
+  catch (e) { console.error("[team-notice] failed:", e?.stack || e?.message); return NextResponse.json({ ok: false, error: "team-notice: " + (e?.message || "unknown error") }, { status: 502 }); }
 }
