@@ -202,6 +202,10 @@ export default function FullCatalogPage() {
             <button type="button" style={btnGhost} disabled={autoBusy} onClick={() => autoDo("test")}>Test (writes nothing)</button>
             <button type="button" style={btn} disabled={autoBusy || !auto?.who} onClick={() => autoDo("run")}>Run now</button>
           </div>
+          {/* Round 821 — there is no "reconnect" button on this page: the connection is made on the LabelMaster card of a release */}
+          <div style={{ marginTop: 10, fontSize: 12, color: "var(--text-faint)", lineHeight: 1.6 }}>
+            Connection expired ("kết nối LabelMaster đã hết hạn")? Reconnect on any release: open it → <b>URL</b> tab → <b>LabelMaster</b> card → paste your connection link (LabelMaster → Settings → AI apps → <a href="https://vieent.labelmaster.app/settings/ai-apps" target="_blank" rel="noreferrer">open</a>) → <b>Kết nối LabelMaster</b>. Then come back here: <b>Use my LabelMaster connection</b>, then <b>Run now</b>.
+          </div>
           {autoBusy && <div style={{ marginTop: 8, fontSize: 13 }}>Working…</div>}
           {autoMsg && <div style={{ marginTop: 8, fontSize: 13, color: "var(--success-fg)", fontWeight: 700 }}>{autoMsg}</div>}
           {autoErr && <div style={{ marginTop: 8, background: "var(--error-bg)", color: "var(--error-fg)", fontSize: 13, padding: "6px 12px", borderRadius: 6 }}>{autoErr}</div>}

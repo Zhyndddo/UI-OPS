@@ -124,13 +124,16 @@ export async function GET(request) {
   }
   if (q.get("counts")) {   // Round 810 — numbers for the ticket tabs and the dashboard chips: still to do, rejected and waiting, archived (rejected, no action for 30 days)
     const heldIds = await heldReleaseIds(supabaseAdmin);   // Round 818 — products on hold are not counted
-    const [pd, ip, rs, is] = await Promise.all([
+    const [pd, ip, rs, is, ps] = await Promise.all([
       supabaseAdmin.from("rights_declarations").select("id, release_id").eq("status", "pending").limit(5000),
       supabaseAdmin.from("release_info_forms").select("id, release_id").eq("status", "submitted").limit(5000),
       rightsRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
       infoRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
+      supabaseAdmin.from("phai_sinh_submissions").select("id, status, created_at, handled_at").in("status", ["new", "rejected"]).limit(5000),   // Round 820 — public Phái sinh forms
     ]);
-    return NextResponse.json({ rights: { pending: dropHeld(pd.data, heldIds).length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
+    const psCut = Date.now() - 30 * 86400000, psRows = ps.error ? [] : (ps.data || []);
+    const phaiSinh = { pending: psRows.filter((x) => x.status === "new").length, rejected: psRows.filter((x) => x.status === "rejected" && new Date(x.handled_at || x.created_at).getTime() >= psCut).length, archived: psRows.filter((x) => x.status === "rejected" && new Date(x.handled_at || x.created_at).getTime() < psCut).length };
+    return NextResponse.json({ phaiSinh, rights: { pending: dropHeld(pd.data, heldIds).length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
   }
   const list = q.get("list") || "pending";
   const text = (q.get("q") || "").trim().replace(/[%,()]/g, " ").slice(0, 80);
