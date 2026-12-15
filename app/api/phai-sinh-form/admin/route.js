@@ -1,5 +1,5 @@
 // Round 753 — AR side of the public Phái sinh form (signed-in AR / admin / dev only).
-//   GET  ?list=new|ticket|rejected|all      -> submissions (newest first)
+//   GET  ?list=new|ticket|rejected|archived|all      -> submissions (newest first) — rejected = rejected within the last 30 days, archived = rejected longer ago (Round 829, same split as the counters)
 //   POST { action: "convert", id }          -> one "Phái sinh" ticket per derivative version
 //   POST { action: "reject", id, reason } / { action: "reopen", id }
 import { NextResponse } from "next/server";
@@ -33,8 +33,13 @@ export async function GET(request) {
   if (!(await caller(request))) return NextResponse.json({ error: "Not authorized." }, { status: 403, headers: noStore });
   const st = new URL(request.url).searchParams.get("list") || "new";
   let q = supabaseAdmin.from("phai_sinh_submissions").select("*").order("created_at", { ascending: false }).limit(200);
-  if (["new", "ticket", "rejected"].includes(st)) q = q.eq("status", st);
-  const { data, error } = await q;
+  if (["new", "ticket"].includes(st)) q = q.eq("status", st);
+  else if (st === "rejected" || st === "archived") q = q.eq("status", "rejected");
+  let { data, error } = await q;
+  if (!error && (st === "rejected" || st === "archived")) {   // Round 829 — same 30-day rule as the dashboard counters (handled_at, else created_at)
+    const cut = Date.now() - 30 * 86400000, at = (x) => new Date(x.handled_at || x.created_at).getTime();
+    data = (data || []).filter((x) => (st === "rejected" ? at(x) >= cut : at(x) < cut));
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
   const { count } = await supabaseAdmin.from("phai_sinh_submissions").select("id", { count: "exact", head: true }).eq("status", "new");
   // Round 754 — for forms still waiting: earlier forms for the same original song (and which derivative titles repeat)
