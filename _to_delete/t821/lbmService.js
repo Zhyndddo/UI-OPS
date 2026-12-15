@@ -1,0 +1,80 @@
+// Round 797 — per-person LBM connection (server only): connect (browser OAuth), keep tokens fresh, run MCP tools as THAT person.
+import { enc, dec } from "./stubs.mjs";
+import { checkMcpUrl, discover, registerClient, newPkce, authorizeUrl, exchangeCode, refreshTokens, withSession } from "./stubs.mjs";
+
+const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://internal.vieent.com";
+export const redirectUri = () => `${SITE.replace(/\/$/, "")}/api/lbm/callback`;
+const err = (code, message) => Object.assign(new Error(message), { code });
+
+export async function loadConn(db, profileId) {
+  const { data } = await db.from("lbm_connections").select("*").eq("profile_id", profileId).maybeSingle();
+  return data || null;
+}
+export const isConnected = (c) => !!(c && c.tokens_enc && c.connected_at);
+
+// step 1 — remember the person's connection URL, return the LBM sign-in address (they sign in AS the LBM user who created that connection)
+export async function startConnect(db, profileId, rawUrl, returnTo) {
+  const url = checkMcpUrl(rawUrl);
+  const meta = await discover(url);
+  const client = await registerClient(meta, redirectUri());
+  const p = newPkce();
+  const back = typeof returnTo === "string" && /^\/[A-Za-z0-9/_\-?=&.]*$/.test(returnTo) && !returnTo.startsWith("//") ? returnTo : "/";
+  const row = { profile_id: profileId, mcp_url_enc: enc({ url }), client_enc: enc({ meta, client }), pending_enc: enc({ state: p.state, verifier: p.verifier, back, at: Date.now() }), tokens_enc: null, connected_at: null, updated_at: new Date().toISOString() };
+  const { error } = await db.from("lbm_connections").upsert(row, { onConflict: "profile_id" });
+  if (error) throw err("db", "Không lưu được kết nối.");
+  return authorizeUrl({ meta, client, redirectUri: redirectUri(), state: p.state, challenge: p.challenge, resource: url });
+}
+
+// step 2 — LBM sends the browser back with ?code&state; state = "<profileId>.<random>" is not used: we look the person up by the stored state
+export async function finishConnect(db, state, code) {
+  if (!state || !code) throw err("bad_callback", "Thiếu mã đăng nhập.");
+  const { data: rows } = await db.from("lbm_connections").select("*").not("pending_enc", "is", null);
+  let conn = null, pend = null;
+  for (const r of rows || []) { try { const p = dec(r.pending_enc); if (p && p.state === state) { conn = r; pend = p; break; } } catch { /* other key / corrupt */ } }
+  if (!conn) throw err("bad_state", "Phiên kết nối đã hết hạn — hãy bấm Kết nối lại.");
+  if (Date.now() - (pend.at || 0) > 15 * 60 * 1000) throw err("bad_state", "Phiên kết nối đã quá 15 phút — hãy bấm Kết nối lại.");
+  const { url } = dec(conn.mcp_url_enc);
+  const { meta, client } = dec(conn.client_enc);
+  const tokens = await exchangeCode({ meta, client, code, verifier: pend.verifier, redirectUri: redirectUri(), resource: url });
+  const { error } = await db.from("lbm_connections").update({ tokens_enc: enc(tokens), pending_enc: null, connected_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("profile_id", conn.profile_id);
+  if (error) throw err("db", "Không lưu được đăng nhập.");
+  return { profileId: conn.profile_id, back: pend.back || "/" };
+}
+
+export async function disconnect(db, profileId) {
+  await db.from("lbm_connections").delete().eq("profile_id", profileId);
+}
+
+async function access(db, profileId) {
+  const conn = await loadConn(db, profileId);
+  if (!isConnected(conn)) throw err("not_connected", "Bạn chưa kết nối LabelMaster.");
+  const { url } = dec(conn.mcp_url_enc);
+  const { meta, client } = dec(conn.client_enc);
+  let tokens = dec(conn.tokens_enc);
+  if (tokens.expires_at - Date.now() < 60 * 1000) {
+    if (!tokens.refresh_token) throw err("auth_expired", "Phiên đăng nhập LabelMaster đã hết hạn — hãy kết nối lại.");
+    try { tokens = await refreshTokens({ meta, client, refresh_token: tokens.refresh_token, resource: url }); }
+    catch (e) {
+      // Round 821 — a failed refresh does NOT always mean the person lost the connection:
+      //  · LabelMaster rotates the refresh token, so when two calls refresh at the same moment (the release card + the daily catalog run, or the card's own
+      //    parallel requests) the second one is refused although the first one has just saved a fresh token → look at what is stored before giving up;
+      //  · a timeout / LabelMaster hiccup is not "expired" at all → say "try again", never tell the person to reconnect.
+      for (let i = 0; i < 3; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const again = await loadConn(db, profileId);
+        if (!isConnected(again)) break;
+        try { const t = dec(again.tokens_enc); if (t.expires_at - Date.now() > 60 * 1000) return { url, token: t.access_token }; } catch { /* keep waiting */ }
+      }
+      if (e?.code === "auth_expired") throw err("auth_expired", "Phiên đăng nhập LabelMaster đã hết hạn — hãy kết nối lại.");
+      throw err("lbm_unreachable", "LabelMaster chưa trả lời khi làm mới đăng nhập — đợi một chút rồi thử lại (kết nối vẫn còn).");
+    }
+    await db.from("lbm_connections").update({ tokens_enc: enc(tokens), updated_at: new Date().toISOString() }).eq("profile_id", profileId);
+  }
+  return { url, token: tokens.access_token };
+}
+
+// run MCP tools as this person; never runs for someone who is not connected
+export async function withLbm(db, profileId, fn) {
+  const { url, token } = await access(db, profileId);
+  return withSession(url, token, fn);
+}

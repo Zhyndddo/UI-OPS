@@ -1,0 +1,13 @@
+import { cleanRequestForm, requestTitle, requestCode } from "./rf.mjs";
+const base = { label: "L", sender_name: "An", sender_role: "Label owner", contact_email: "A@B.vn" };
+const t = (n, ok, c) => console.log(ok ? "PASS" : "FAIL", n, c ? JSON.stringify(c).slice(0, 80) : "");
+let r = cleanRequestForm({ ...base, kind: "manual_claim", ten_bai: "X", artist: "Y", url: "https://a" });
+t("claim ok", r.ok && r.data.contact_email === "a@b.vn", r);
+r = cleanRequestForm({ ...base, kind: "manual_claim", ten_bai: "X", artist: "Y" }); t("claim needs url", !r.ok, r);
+r = cleanRequestForm({ ...base, kind: "takedown", ten_bai: "X", artist: "Y", url: "u" }); t("takedown needs reason", !r.ok, r);
+r = cleanRequestForm({ ...base, kind: "takedown", ten_bai: "X", artist: "Y", url: "u", reason: "r" }); t("takedown ok", r.ok, r);
+r = cleanRequestForm({ ...base, kind: "other", title: "T" }); t("other needs note", !r.ok, r);
+r = cleanRequestForm({ ...base, kind: "other", title: "T", note: "n" }); t("other ok", r.ok && requestTitle(r.data) === "T", r);
+r = cleanRequestForm({ ...base, kind: "zzz" }); t("bad kind", !r.ok, r);
+r = cleanRequestForm({ ...base, contact_email: "bad", kind: "other", title: "T", note: "n" }); t("bad email", !r.ok, r);
+t("code", requestCode("a1b2c3d4-0000-0000-0000-000000000000") === "RQ-A1B2C3D4");
