@@ -1,0 +1,15 @@
+import { cleanRequestForm, requestTitle, buildRequestTicketData, REQUEST_KINDS } from "../../lib/requestForm.js";
+const base = { label: "L", sender_name: "An", sender_role: "Label owner", contact_email: "a@b.vn" };
+const t = (n, ok, c) => console.log(ok ? "PASS" : "FAIL", n, c ? JSON.stringify(c).slice(0, 110) : "");
+let r = cleanRequestForm({ ...base, kind: "report_conflict", conflictType: "TikTok", assetTitle: "X", artist: "Y", reportedURL: "u" });
+t("conflict ok", r.ok, r); const sub = { kind: "report_conflict", payload: r.data };
+let d = buildRequestTicketData(sub, "w", "RQ-1"); t("conflict data", d.conflictType === "TikTok" && d.label === "L" && /RQ-1/.test(d.note), d);
+r = cleanRequestForm({ ...base, kind: "report_conflict", conflictType: "Zing", assetTitle: "X", artist: "Y", reportedURL: "u" }); t("conflict bad select", !r.ok, r);
+r = cleanRequestForm({ ...base, kind: "artist_profile", request_type: "new", platforms: ["spotify", "bogus"], values: { artistName: "A", socialLink: "s", photoBioLink: "p" } });
+t("ap new ok", r.ok && r.data.platforms.length === 1, r); d = buildRequestTicketData({ kind: "artist_profile", payload: r.data }, "w", "RQ-2"); t("ap data", d.requestType === "new" && d.artistName === "A", d);
+r = cleanRequestForm({ ...base, kind: "artist_profile", request_type: "new", platforms: [], values: { artistName: "A" } }); t("ap no platform", !r.ok, r);
+r = cleanRequestForm({ ...base, kind: "artist_profile", request_type: "merge", platforms: ["spotify"], values: { artistName: "A", wrongProfileName: "Nguyễn", correctProfileName: "Nguyen", wrongProfileLink: { spotify: "a" }, correctProfileLink: { spotify: "b" }, mergeSongLinks: { spotify: "c" } } }); t("ap merge mismatch blocked", !r.ok, r);
+r = cleanRequestForm({ ...base, kind: "mv_spotify", ten_bai: "X", artist: "Y" }); t("did kind ok", r.ok, r);
+d = buildRequestTicketData({ kind: "mv_spotify", payload: r.data }, "w", "RQ-3", "ABC-1"); t("did data", d.releaseId === "ABC-1", d);
+r = cleanRequestForm({ ...base, kind: "youtube_ads", ten_bai: "X", artist: "Y" }); t("ads needs adUrl", !r.ok, r);
+t("title", requestTitle({ kind: "manual_claim", ten_bai: "X", artist: "Y" }) === "X — Y");

@@ -1,7 +1,7 @@
 // Round 823 — AR side of the public request form. GET ?list=new|ticket|rejected|all ; POST { action: "convert"|"reject"|"reopen", id, reason }
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
-import { requestCode, requestTitle, REQUEST_KINDS } from "../../../../lib/requestForm";
+import { requestCode, requestTitle, REQUEST_KINDS, buildRequestTicketData, needsDidLookup } from "../../../../lib/requestForm";
 import { rightsMailer } from "../../../../lib/mailer";
 import { notifyArGroup, eh } from "../../../../lib/phaiSinhNotify";
 
@@ -59,10 +59,13 @@ export async function POST(request) {
   const { data: tab } = await supabaseAdmin.from("ticket_tabs").select("id, default_status").eq("key", key).single();
   if (!tab) return NextResponse.json({ error: `Không tìm thấy loại ticket "${key}".` }, { status: 500, headers: noStore });
   const who = `${p.sender_name} · ${p.sender_role} · ${p.contact_email} · Label ${p.label}`;
-  let data;
-  if (sub.kind === "manual_claim") data = { label: p.label, tenBai: p.ten_bai, artist: p.artist, claimTimestamp: p.claim_timestamp || "", url: p.url, note: [p.note, `Từ form công khai ${code} — ${who}`].filter(Boolean).join("\n") };
-  else if (sub.kind === "takedown") data = { request: `Gỡ bài: ${p.ten_bai} — ${p.artist}`, chiTiet: [`Link cần gỡ:\n${p.url}`, `Lý do: ${p.reason}`, p.note, `Từ form công khai ${code} — ${who}`].filter(Boolean).join("\n\n") };
-  else data = { request: p.title, chiTiet: [p.note, p.url && `Link: ${p.url}`, `Từ form công khai ${code} — ${who}`].filter(Boolean).join("\n\n") };
+  let did = "";   // the five DID tickets + YouTube Ads: find the release by title (+ artist) when exactly one matches, else keep what the sender typed
+  if (needsDidLookup(sub.kind) && p.ten_bai) {
+    const esc = (x) => String(x || "").replace(/[%_\\]/g, "");
+    const { data: hits } = await supabaseAdmin.from("releases").select("did").ilike("title", esc(p.ten_bai)).ilike("main_artist", `%${esc(p.artist)}%`).limit(2);
+    if ((hits || []).length === 1) did = hits[0].did || "";
+  }
+  const data = buildRequestTicketData(sub, who, code, did);
   const { data: created, error } = await supabaseAdmin.from("tickets").insert({ tab_id: tab.id, data, status: tab.default_status, status_log: { [tab.default_status]: now }, requester_segment: null, requester_name: `${p.sender_name} (form công khai)`, requester_profile_id: null }).select("id").single();
   if (error || !created) return NextResponse.json({ error: `Không tạo được ticket: ${error?.message || "unknown"}` }, { status: 500, headers: noStore });
   await supabaseAdmin.from("request_submissions").update({ status: "ticket", ticket_id: created.id, handled_by: me.name || me.email, handled_at: now }).eq("id", id);

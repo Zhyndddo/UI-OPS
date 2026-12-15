@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../lib/supabaseAdmin";
 import { postNotice, noticeRoutes } from "../../../lib/tgNotice";
 import { uploadSentText, mediaBookingText } from "../../../lib/teamNotices";
+import { picTag } from "../../../lib/tgLinkNotice";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -33,11 +34,17 @@ export async function POST(request) {
   if (!type || !UUID.test(releaseId)) return NextResponse.json({ ok: false, error: "Bad request." }, { status: 400 });
   const routes = routesFor(type);
   if (!routes.length) return NextResponse.json({ ok: true, skipped: "no Telegram route set for this notice" });
-  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, release_date, release_time, link_lbm").eq("id", releaseId).maybeSingle();
+  const { data: rel } = await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, release_date, release_time, link_lbm, ar_pic_profile_id").eq("id", releaseId).maybeSingle();
   if (!rel) return NextResponse.json({ ok: false, error: "Release not found." }, { status: 404 });
   const sender = caller.name || caller.email || "";
   let text;
-  if (type === "upload_sent") text = uploadSentText(rel, sender);
+  if (type === "upload_sent") {   // Round 825 — tag the AR PIC and carry the marketing / proposal answers of the partner form
+    const [pic, form] = await Promise.all([
+      picTag(supabaseAdmin, rel.ar_pic_profile_id).catch(() => ""),
+      supabaseAdmin.from("release_info_forms").select("answers, status").eq("release_id", releaseId).in("status", ["submitted", "confirmed"]).order("updated_at", { ascending: false }).limit(1).maybeSingle().then((r) => r.data).catch(() => null),
+    ]);
+    text = uploadSentText(rel, sender, pic, form?.answers || null);
+  }
   else {
     let ticketId = UUID.test(String(b?.ticketId || "")) ? String(b.ticketId) : "";
     if (!ticketId && rel.did) {

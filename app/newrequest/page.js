@@ -1,22 +1,30 @@
 "use client";
-// Round 823 — PUBLIC request form (no login): Manual claim / Gỡ bài / Khác. Same sender block as the other public forms; AR sees it in /tickets/yeu-cau-doi-tac.
+// Round 823/824 — PUBLIC request form (no login), driven by lib/requestForm.js: every kind shows the fields of the ticket it becomes.
+// Label + sender are carried from /VIEENTforartists (or typed here). AR sees it in /tickets/yeu-cau-doi-tac.
 import { useEffect, useState } from "react";
 import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
 import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
 import { getCarry, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
-import { REQUEST_KINDS } from "../../lib/requestForm";
+import { REQUEST_KINDS, REQUEST_GROUPS } from "../../lib/requestForm";
+import { REQUEST_TYPES, fieldsForType, platformOptionsForType, YOUTUBE_PLATFORM_NOTE } from "../../lib/artistProfileRequestTypes";
 import { L } from "../../lib/i18n";
 import { useLang, LangSwitch } from "../../lib/useLang";
 
 export default function NewRequestPage() {
   useLang(true);
-  const [f, setF] = useState({ kind: "", label: "", sender_name: "", sender_role: "", contact_email: "", ten_bai: "", artist: "", url: "", claim_timestamp: "", reason: "", title: "", note: "" });
+  const [f, setF] = useState({ kind: "", label: "", sender_name: "", sender_role: "", contact_email: "", request_type: "", platforms: [], values: {} });
   const [matched, setMatched] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
-  useEffect(() => { const c = getCarry(); if (c) setF((o) => ({ ...o, label: c.label || "", sender_name: c.sender_name || "", sender_role: c.sender_role || "", contact_email: c.contact_email || "" })); }, []);
+  useEffect(() => {
+    const c = getCarry(); if (c) setF((o) => ({ ...o, label: c.label || "", sender_name: c.sender_name || "", sender_role: c.sender_role || "", contact_email: c.contact_email || "" }));
+    try { const k = new URLSearchParams(window.location.search).get("kind"); if (k && REQUEST_KINDS[k]) setF((o) => ({ ...o, kind: k })); } catch { /* ignore */ }
+  }, []);
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }));
+  const setVal = (k, v) => setF((o) => ({ ...o, values: { ...o.values, [k]: v } }));
+  const setPer = (k, p, v) => setF((o) => ({ ...o, values: { ...o.values, [k]: { ...(o.values[k] || {}), [p]: v } } }));
+  const togglePlat = (p) => setF((o) => ({ ...o, platforms: o.platforms.includes(p) ? o.platforms.filter((x) => x !== p) : [...o.platforms, p] }));
   async function submit() {
     setErr(""); setBusy(true);
     try {
@@ -33,23 +41,30 @@ export default function NewRequestPage() {
       <h1 style={{ fontSize: 26, color: OR }}>{L("Đã nhận yêu cầu của bạn")}</h1>
       <div style={card}><p style={{ margin: 0 }}>{L("Mã tham chiếu")}: <b style={{ fontSize: 18 }}>{done.code}</b></p>
         <p style={hintS}>{done.emailed ? L("Chúng tôi đã gửi email xác nhận tới địa chỉ bạn nhập.") : L("Chưa gửi được email xác nhận — hãy lưu lại mã trên.")}</p>
-        <button type="button" onClick={() => { setDone(null); setF((o) => ({ ...o, kind: "", ten_bai: "", artist: "", url: "", claim_timestamp: "", reason: "", title: "", note: "" })); }} style={{ marginTop: 8, padding: "10px 16px", borderRadius: 10, border: "1px solid #ccc", background: "#fff", cursor: "pointer" }}>{L("Gửi yêu cầu khác")}</button></div>
+        <button type="button" onClick={() => { setDone(null); setF((o) => ({ label: o.label, sender_name: o.sender_name, sender_role: o.sender_role, contact_email: o.contact_email, kind: "", request_type: "", platforms: [], values: {} })); }} style={{ marginTop: 8, padding: "10px 16px", borderRadius: 10, border: "1px solid #ccc", background: "#fff", cursor: "pointer" }}>{L("Gửi yêu cầu khác")}</button></div>
     </div>);
-  const k = f.kind;
+  const k = f.kind, K = REQUEST_KINDS[k];
+  const input = (fl, val, on) => fl.type === "textarea" ? <textarea style={{ ...inp, minHeight: fl.max > 1000 ? 100 : 76 }} value={val || ""} maxLength={fl.max || 4000} onChange={(e) => on(e.target.value)} />
+    : fl.type === "select" ? <select style={inp} value={val || ""} onChange={(e) => on(e.target.value)}>{["", ...(fl.options || [])].map((o) => <option key={o} value={o}>{o || "—"}</option>)}</select>
+    : <input style={inp} value={val || ""} maxLength={fl.max || 300} onChange={(e) => on(e.target.value)} />;
   return (
     <div className="rf-shell" style={wrap}>
       <style>{LIGHT_PAGE_CSS}</style>
       <LangSwitch />
       <b style={{ letterSpacing: 1 }}>VIEENT</b>
       <h1 style={{ fontSize: 28, margin: "14px 0 4px", lineHeight: 1.15, color: OR }}>{L("Gửi yêu cầu cho VIEENT")}</h1>
-      <p style={{ color: "#555", marginTop: 0 }}>{L("Manual claim, gỡ bài hoặc yêu cầu khác. Bộ phận AR sẽ kiểm tra và phản hồi qua email.")}</p>
-      <div role="radiogroup" style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "0 0 14px" }}>
-        {Object.entries(REQUEST_KINDS).map(([key, v]) => (
-          <button key={key} type="button" role="radio" aria-checked={k === key} onClick={() => { set("kind", key); setErr(""); }} style={{ flex: "1 1 200px", textAlign: "left", cursor: "pointer", fontFamily: "inherit", padding: "14px 16px", borderRadius: 14, border: `2px solid ${k === key ? OR : "#ddd"}`, background: k === key ? "#fff4ea" : "#fff" }}>
-            <div style={{ fontSize: 17, fontWeight: 800, color: k === key ? OR : "#222" }}>{k === key ? "● " : "○ "}{L(v.vi)}</div>
-            <div style={{ fontSize: 13, color: "#555", marginTop: 4 }}>{L(v.sub)}</div>
-          </button>))}
-      </div>
+      <p style={{ color: "#555", marginTop: 0 }}>{L("Chọn loại yêu cầu. Bộ phận AR sẽ kiểm tra và phản hồi qua email.")}</p>
+      {REQUEST_GROUPS.map((g) => (
+        <div key={g} style={{ margin: "0 0 10px" }}>
+          <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.6, color: "#777", margin: "0 0 6px" }}>{L(g).toUpperCase()}</div>
+          <div role="radiogroup" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {Object.entries(REQUEST_KINDS).filter(([, v]) => v.group === g).map(([key, v]) => (
+              <button key={key} type="button" role="radio" aria-checked={k === key} onClick={() => { set("kind", key); setErr(""); }} style={{ flex: "1 1 200px", textAlign: "left", cursor: "pointer", fontFamily: "inherit", padding: "12px 14px", borderRadius: 14, border: `2px solid ${k === key ? OR : "#ddd"}`, background: k === key ? "#fff4ea" : "#fff" }}>
+                <div style={{ fontSize: 15.5, fontWeight: 800, color: k === key ? OR : "#222" }}>{k === key ? "● " : "○ "}{L(v.vi)}</div>
+                <div style={{ fontSize: 12.5, color: "#555", marginTop: 3 }}>{L(v.sub)}</div>
+              </button>))}
+          </div>
+        </div>))}
       <div style={card}>
         <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L("Label")}</h2>
         <LabelField value={f.label} onChange={(v) => set("label", v)} matched={matched} onMatched={setMatched} />
@@ -60,21 +75,25 @@ export default function NewRequestPage() {
         <RolePicker value={f.sender_role} onChange={(v) => set("sender_role", v)} />
         <Field label={L("Email liên hệ *")}><input type="email" style={inp} value={f.contact_email} maxLength={120} onChange={(e) => set("contact_email", e.target.value)} autoComplete="email" /></Field>
       </div>
-      {k && (
+      {K && K.special === "artist_profile" && (
         <div style={card}>
-          <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L(REQUEST_KINDS[k].vi)}</h2>
-          {k === "other" ? (<>
-            <Field label={L("Tiêu đề *")}><input style={inp} value={f.title} maxLength={200} onChange={(e) => set("title", e.target.value)} /></Field>
-            <Field label={L("Mô tả chi tiết *")}><textarea style={{ ...inp, minHeight: 120 }} value={f.note} maxLength={4000} onChange={(e) => set("note", e.target.value)} /></Field>
-            <Field label={L("Link liên quan (nếu có)")}><textarea style={{ ...inp, minHeight: 60 }} value={f.url} maxLength={4000} onChange={(e) => set("url", e.target.value)} /></Field>
-          </>) : (<>
-            <Field label={L("Tên bài *")}><input style={inp} value={f.ten_bai} maxLength={200} onChange={(e) => set("ten_bai", e.target.value)} /></Field>
-            <Field label={L("Nghệ sĩ *")}><input style={inp} value={f.artist} maxLength={200} onChange={(e) => set("artist", e.target.value)} /></Field>
-            <Field label={k === "takedown" ? L("Link cần gỡ * (mỗi dòng một link)") : L("Link cần claim * (mỗi dòng một link, hoặc link Google Sheet)")}><textarea style={{ ...inp, minHeight: 110 }} placeholder={"https://…\nhttps://…"} value={f.url} maxLength={4000} onChange={(e) => set("url", e.target.value)} /></Field>
-            {k === "takedown" && <Field label={L("Lý do gỡ bài *")}><input style={inp} value={f.reason} maxLength={300} onChange={(e) => set("reason", e.target.value)} /></Field>}
-            {k === "manual_claim" && <Field label={L("Thời điểm claim (nếu có)")}><input style={inp} value={f.claim_timestamp} maxLength={200} onChange={(e) => set("claim_timestamp", e.target.value)} /></Field>}
-            <Field label={L("Ghi chú")}><textarea style={{ ...inp, minHeight: 80 }} value={f.note} maxLength={4000} onChange={(e) => set("note", e.target.value)} /></Field>
+          <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L(K.vi)}</h2>
+          <Field label={L("Bạn cần gì? *")}><select style={inp} value={f.request_type} onChange={(e) => setF((o) => ({ ...o, request_type: e.target.value, platforms: [], values: {} }))}><option value="">—</option>{REQUEST_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select></Field>
+          {f.request_type && (<>
+            <Field label={L("Nền tảng *")}>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>{platformOptionsForType(f.request_type).map(([pk, pl]) => <label key={pk} style={{ fontSize: 14 }}><input type="checkbox" checked={f.platforms.includes(pk)} onChange={() => togglePlat(pk)} /> {pl}</label>)}</div>
+              {f.platforms.includes("youtube") && <div style={hintS}>{YOUTUBE_PLATFORM_NOTE}</div>}
+            </Field>
+            {fieldsForType(f.request_type).map((fl) => fl.perPlatform
+              ? f.platforms.filter((pk) => !fl.gatedBy || (f.values[fl.gatedBy] || {})[pk] === "Yes").map((pk) => <Field key={fl.key + pk} label={`${fl.label} — ${platformOptionsForType(f.request_type).find(([x]) => x === pk)?.[1] || pk}${fl.required ? " *" : ""}`} hint={fl.tooltip}>{input({ ...fl, type: fl.type === "select" ? "select" : fl.multiline ? "textarea" : "text" }, (f.values[fl.key] || {})[pk], (v) => setPer(fl.key, pk, v))}</Field>)
+              : <Field key={fl.key} label={`${fl.label}${fl.required ? " *" : ""}`}>{input(fl, f.values[fl.key], (v) => setVal(fl.key, v))}</Field>)}
+            <Field label={L("Ghi chú")}><textarea style={{ ...inp, minHeight: 70 }} value={f.note || ""} maxLength={4000} onChange={(e) => set("note", e.target.value)} /></Field>
           </>)}
+        </div>)}
+      {K && !K.special && (
+        <div style={card}>
+          <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L(K.vi)}</h2>
+          {K.fields.map((fl) => <Field key={fl.key} label={`${L(fl.label)}${fl.required ? " *" : ""}`}>{input(fl, f[fl.key], (v) => set(fl.key, v))}</Field>)}
         </div>)}
       {err && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "0 0 12px", fontWeight: 600 }}>{err}</div>}
       <button type="button" disabled={busy || !k} onClick={submit} style={{ width: "100%", padding: "16px", background: OR, color: "#fff", border: "none", borderRadius: 14, fontSize: 18, fontWeight: 800, cursor: busy || !k ? "not-allowed" : "pointer", opacity: busy || !k ? 0.6 : 1 }}>{busy ? L("Đang gửi…") : L("Gửi yêu cầu")}</button>

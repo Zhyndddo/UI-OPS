@@ -6,12 +6,14 @@ import Link from "next/link";
 import AppShell from "../../../lib/AppShell";
 import TypeSwitcher from "../../../lib/TypeSwitcher";
 import { supabase } from "../../../lib/supabaseClient";
-import { REQUEST_KINDS } from "../../../lib/requestForm";
+import { REQUEST_KINDS, requestTitle } from "../../../lib/requestForm";
+import { TICKET_ROUTES } from "../../../lib/teamTypes";
+import { requestTypeLabel } from "../../../lib/artistProfileRequestTypes";
 import styles from "../../shared.module.css";
 
 const fmt = (iso) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
 const TABS = [["new", "Chờ xử lý"], ["ticket", "Đã tạo ticket"], ["rejected", "Đã từ chối"], ["all", "Tất cả"]];
-const KIND_ROUTE = { manual_claim: "/tickets/manual-claim", takedown: "/tickets/khac", other: "/tickets/khac" };
+const routeOf = (kind) => TICKET_ROUTES[REQUEST_KINDS[kind]?.ticket] || "/tickets";
 
 export default function Page() {
   const [tab, setTab] = useState("new");
@@ -50,7 +52,7 @@ export default function Page() {
         <TypeSwitcher kind="ticket" current="khac" />
         <div className={styles.eyebrow}>// Tickets · bản nháp</div>
         <h1 className={styles.title}>Yêu cầu từ đối tác {newCount > 0 && <span style={{ color: "#ff7a1a" }}>({newCount})</span>}</h1>
-        <p style={{ fontSize: 13, margin: "0 0 10px" }}>Link gửi cho đối tác: <b>/newrequest</b> · Manual claim, gỡ bài, yêu cầu khác. <Link href="/tickets/khai-bao-ban-quyen">← Khai báo bản quyền</Link></p>
+        <p style={{ fontSize: 13, margin: "0 0 10px" }}>Link gửi cho đối tác: <b>/newrequest</b> · claim, gỡ bài, conflict, artist profile, yêu cầu nền tảng, khác. <Link href="/tickets/khai-bao-ban-quyen">← Khai báo bản quyền</Link></p>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "0 0 12px" }}>
           {TABS.map(([k, l]) => <button key={k} type="button" className={tab === k ? styles.btnPrimary : styles.btnSecondary} onClick={() => setTab(k)}>{l}{k === "new" && newCount ? ` (${newCount})` : ""}</button>)}
         </div>
@@ -61,19 +63,20 @@ export default function Page() {
           <div key={r.id} style={{ border: "1px solid var(--border, #444)", borderRadius: 10, padding: "10px 12px", margin: "0 0 8px" }}>
             <div style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", flexWrap: "wrap" }} onClick={() => setOpen(isOpen ? null : r.id)}>
               <b>{r.code}</b><span style={{ fontSize: 12, opacity: 0.8 }}>{REQUEST_KINDS[r.kind]?.vi}</span>
-              <span style={{ flex: 1, minWidth: 160 }}>{r.kind === "other" ? p.title : `${p.ten_bai} — ${p.artist}`}</span>
+              <span style={{ flex: 1, minWidth: 160 }}>{requestTitle(p)}</span>
               <span style={{ fontSize: 12, opacity: 0.8 }}>{r.sender_name} · {r.label} · {fmt(r.created_at)}</span>
               <span style={{ fontSize: 12 }}>{r.status === "new" ? "🟠 chờ" : r.status === "ticket" ? "✅ ticket" : "⛔ từ chối"}</span>
             </div>
             {isOpen && (<div style={{ marginTop: 8 }}>
               <div style={line}><b>Người gửi:</b> {r.sender_name} · {r.sender_role} · {r.contact_email} · Label {r.label}</div>
-              {p.url && <div style={{ ...line, whiteSpace: "pre-wrap" }}><b>Link:</b>{"\n"}{p.url}</div>}
-              {p.claim_timestamp && <div style={line}><b>Thời điểm claim:</b> {p.claim_timestamp}</div>}
-              {p.reason && <div style={line}><b>Lý do:</b> {p.reason}</div>}
-              {p.note && <div style={{ ...line, whiteSpace: "pre-wrap" }}><b>Ghi chú:</b>{"\n"}{p.note}</div>}
+              {r.kind === "artist_profile" ? (<>
+                <div style={line}><b>Loại:</b> {requestTypeLabel(p.request_type)} · <b>Nền tảng:</b> {(p.platforms || []).join(", ") || "—"}</div>
+                {Object.entries(p.values || {}).map(([k, v]) => <div key={k} style={{ ...line, whiteSpace: "pre-wrap" }}><b>{k}:</b> {typeof v === "object" ? Object.entries(v).map(([pk, x]) => `${pk}: ${x}`).join(" | ") : v}</div>)}
+                {p.note && <div style={{ ...line, whiteSpace: "pre-wrap" }}><b>Ghi chú:</b>{"\n"}{p.note}</div>}
+              </>) : (REQUEST_KINDS[r.kind]?.fields || []).filter((fl) => p[fl.key]).map((fl) => <div key={fl.key} style={{ ...line, whiteSpace: "pre-wrap" }}><b>{fl.label}:</b>{fl.type === "textarea" ? "\n" : " "}{p[fl.key]}</div>)}
               {r.reject_reason && <div style={line}><b>Lý do từ chối:</b> {r.reject_reason}</div>}
               {r.handled_by && <div style={{ ...line, opacity: 0.7 }}>Xử lý bởi {r.handled_by} · {r.handled_at ? fmt(r.handled_at) : ""}</div>}
-              {r.status === "ticket" && <div style={line}><Link href={KIND_ROUTE[r.kind]}>Mở danh sách ticket →</Link></div>}
+              {r.status === "ticket" && <div style={line}><Link href={routeOf(r.kind)}>Mở danh sách ticket →</Link></div>}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                 {r.status === "new" && <button className={styles.btnPrimary} disabled={busy} onClick={() => act({ action: "convert", id: r.id }, "Đã tạo ticket.")}>Tạo ticket</button>}
                 {r.status === "new" && <><input placeholder="Lý do từ chối (gửi cho người gửi)" value={reason} onChange={(e) => setReason(e.target.value)} style={{ minWidth: 220, padding: "6px 8px" }} /><button className={styles.btnSecondary} disabled={busy} onClick={() => act({ action: "reject", id: r.id, reason }, "Đã từ chối.")}>Từ chối</button></>}

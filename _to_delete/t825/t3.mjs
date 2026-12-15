@@ -1,0 +1,12 @@
+import { requestItems } from "../../lib/formRequestSummary.js";
+import { mediaBookingText } from "../../lib/teamNotices.js";
+const rel = { id: "i", did: "D-1", title: "Bài", main_artist: "NS", label: "L", release_date: "2026-12-26", release_time: "19:30:00" };
+const ans = { project_kind: "pitching", support_package: "excl5", promo: { artist_photo: "https://d/x", bts: "" }, direction: { goal: "G ".repeat(200) }, design: { nct: "https://n" } };
+const it = requestItems(ans);
+const ok = (n, c) => console.log(c ? "PASS" : "FAIL", n);
+ok("items count", it.length === 5); ok("keys unique", new Set(it.map((x) => x.key)).size === it.length); ok("long cut", it.find((x) => x.key === "dir_goal").text.endsWith("…"));
+ok("empty", requestItems(null).length === 0 && requestItems({}).length === 0);
+const t = mediaBookingText(rel, "tid", "new", "An", { requestItems: [it[0].text, "x <b>"], requestNote: "Thêm 2 bài <TikTok>" });
+console.log(t);
+ok("items in notice", t.includes("• Loại dự án") && t.includes("x &lt;b&gt;")); ok("note escaped", t.includes("Thêm 2 bài &lt;TikTok&gt;"));
+ok("no extras still fine", !mediaBookingText(rel, "tid", "resend", "An", {}).includes("Yêu cầu của nghệ sĩ"));

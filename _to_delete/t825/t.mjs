@@ -1,0 +1,13 @@
+import { uploadSentText } from "../../lib/teamNotices.js";
+const rel = { id: "i", did: "D-1", title: "Bài <A>", main_artist: "NS", label: "L", release_date: "2026-12-26", release_time: "19:30:00", link_lbm: "https://x/products/1" };
+const ans = { project_kind: "pitching", support_package: "excl5", promo: { artist_photo: "https://drive/x y", bts: "text only" }, direction: { goal: "Mục tiêu dài ".repeat(30), style: "" } };
+const t = uploadSentText(rel, "An", '<a href="tg://user?id=1">Hà</a>', ans);
+console.log(t);
+const ok = (n, c) => console.log(c ? "PASS" : "FAIL", n);
+ok("pic in title", t.includes("PIC <a href"));
+ok("kind", t.includes("Pitching"));
+ok("package", t.includes("5 năm"));
+ok("promo link", t.includes('<a href="https://drive/x">Artist Photo</a>') && t.includes("Behind The Scenes"));
+ok("direction cut", t.includes("…"));
+ok("escaped title", t.includes("Bài &lt;A&gt;"));
+const t2 = uploadSentText(rel, "An"); ok("works without form/pic", !t2.includes("PIC") && t2.includes("gửi bởi An"));

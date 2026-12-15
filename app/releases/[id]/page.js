@@ -68,6 +68,7 @@ import styles from "../../shared.module.css";
 import LoadingSkeleton from "../../../lib/LoadingSkeleton";
 import ReleaseChangeLog from "../../../lib/ReleaseChangeLog";
 import ReleaseHoldTab from "../../../lib/ReleaseHoldTab";   // Round 817
+import PackageRequestPopup from "../../../lib/PackageRequestPopup";   // Round 826
 const TABS = [
   { key: "overview", label: "Tổng Hợp" },
   { key: "copyrights", label: "Copyrights" },
@@ -213,6 +214,7 @@ export default function ReleaseDetailPage() {
   const [bookingCategories, setBookingCategories] = useState([]); // package_categories — for the Media Booking tab's per-Hạng-Mục summary
   const [magicLinkUrl, setMagicLinkUrl] = useState(null);
   const [hasMediaBookingTicket, setHasMediaBookingTicket] = useState(false);
+  const [pkgPanel, setPkgPanel] = useState(false);   // Round 826 — "Gửi gói cho Marketing" panel
   // Full Media Booking ticket row (not just the existence boolean above) —
   // needed for the reopen/rebook cycle: reading its live status (to know
   // whether "Send Package" should be clickable again) and its data.feedback
@@ -1344,7 +1346,7 @@ export default function ReleaseDetailPage() {
     setForm((f) => ({ ...f, ...patch }));
     setRelease((r) => ({ ...r, ...patch }));
 
-    await sendPackageTicket();
+    await sendPackageTicket({ createOnly: true });   // Round 825 — Send Upload only CREATES the package ticket the first time; re-sending / feedback / INT go through their own buttons
     // Round 802 — the LBM link is made FIRST (so the Telegram notices below can carry it), then the notices go out; the LBM message is shown at the very end
     const lbmRes = await lbmAutoCreate(String(id));
     if (lbmRes.patch) { setForm((f) => ({ ...f, ...lbmRes.patch })); setRelease((r) => ({ ...r, ...lbmRes.patch })); }
@@ -1395,7 +1397,12 @@ export default function ReleaseDetailPage() {
   // finishes the rebuild and completes it again (see pick-package's
   // packagesEverCompleted gating, which reads status_log.COMPLETE ever
   // having been set, not the live status).
-  async function sendPackageTicket() {
+  async function sendPackageTicket(opts) {
+    // Round 825 — { createOnly: true } (Send Upload): never reopen / resend an existing ticket, even a COMPLETE one; the clicked button passes an event here, which is not createOnly
+    if (opts && opts.createOnly === true && (mediaBookingTicket || hasMediaBookingTicket)) return;
+    // Round 826 — what the panel collected: the artist's request lines AR kept + AR's own note (both go to the Marketing notice)
+    const rq = opts && opts.request ? opts.request : null;
+    const reqData = rq ? { requestItems: rq.items || [], requestNote: rq.note || "" } : {};
     if (mediaBookingTicket) {
       // Re-fetch the ticket row fresh right before acting on it instead of
       // trusting the component's `mediaBookingTicket` state — the artist's
@@ -1418,7 +1425,7 @@ export default function ReleaseDetailPage() {
         return; // already in progress — nothing to (re)send yet
       }
       const hasFeedback = !!freshTicket.data?.feedback;
-      const newData = { ...(freshTicket.data || {}) };
+      const newData = { ...(freshTicket.data || {}), ...reqData };
       if (hasFeedback) {
         newData.proposedPackage = "Artist request package changed";
         newData.feedback = null;
@@ -1464,7 +1471,7 @@ export default function ReleaseDetailPage() {
         .from("tickets")
         .insert({
           tab_id: mbTab.id,
-          data: { releaseId: form.did, proposedPackage: null },
+          data: { releaseId: form.did, proposedPackage: null, ...reqData },
           status: mbTab.default_status,
           status_log: { [mbTab.default_status]: new Date().toISOString() },
           // AR is always the requester of a Media Booking ticket — sets
@@ -2152,7 +2159,7 @@ export default function ReleaseDetailPage() {
             packageItems={packageItems}
             magicLinkUrl={magicLinkUrl}
             onToggleLock={togglePackageLock}
-            onSendPackageTicket={sendPackageTicket}
+            onSendPackageTicket={() => setPkgPanel(true)}
             hasMediaBookingTicket={hasMediaBookingTicket}
             mediaBookingTicket={mediaBookingTicket}
             onSendIntPackage={sendIntPackage}
@@ -2236,6 +2243,7 @@ export default function ReleaseDetailPage() {
       title="Artist Profile ticket already exists — skipped"
       note="These artists already have an Artist Profile ticket for this release, so Save didn't create another one — they've been unchecked. A genuinely new request for one of them goes through the Artist Profile ticket page instead."
     />
+    {pkgPanel && <PackageRequestPopup releaseId={String(id)} again={!!hasMediaBookingTicket} onClose={() => setPkgPanel(false)} onConfirm={(x) => sendPackageTicket({ request: x })} />}
     </AppShell>
   );
 }
