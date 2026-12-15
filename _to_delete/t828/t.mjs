@@ -1,0 +1,13 @@
+import { buildBookingText } from "../../lib/bookingSend.js";
+import { labelContractWarning } from "../../lib/labelHelpers.js";
+let ok = 0, bad = 0; const t = (n, c) => { c ? ok++ : (bad++, console.log("FAIL", n)); };
+const ctx = { release: { label: "HĐ - Minh Chi", title: "Mùa Xuân", main_artist: "Minh Chi", release_date: "2026-12-26", release_time: "19:30", drive_link: "https://d/x", link_share: "" }, packageName: "Độc Quyền 5 năm", lines: [{ id: "a", label: "TikTok × 10" }], formItems: [{ key: "note", text: "Ghi chú của nghệ sĩ: cần gấp" }, { key: "kind", text: "Loại dự án: Single" }], lyrics: "", lyricsDoc: "" };
+const r = buildBookingText(ctx, { lineIds: ["a"], formKeys: ["note"], extra: "thêm Ads" });
+t("prefix stripped", !r.html.includes("HĐ -") && r.html.startsWith("<b>Minh Chi - Độc"));
+t("form line in", r.html.includes("Yêu cầu của nghệ sĩ (form)") && r.html.includes("cần gấp") && !r.html.includes("Single"));
+t("extra kept", r.html.includes("thêm Ads"));
+t("warn both missing", labelContractWarning("HĐ - X", "", null) !== "");
+t("no warn when type set", labelContractWarning("HĐ - X", "INT MEDIA", null) === "");
+t("no warn when signed", labelContractWarning("HĐ - X", "", true) === "");
+t("warn when list says unsigned", labelContractWarning("X", "", false) !== "");
+console.log("ok", ok, "bad", bad);

@@ -2243,7 +2243,7 @@ export default function ReleaseDetailPage() {
       title="Artist Profile ticket already exists — skipped"
       note="These artists already have an Artist Profile ticket for this release, so Save didn't create another one — they've been unchecked. A genuinely new request for one of them goes through the Artist Profile ticket page instead."
     />
-    {pkgPanel && <PackageRequestPopup releaseId={String(id)} again={!!hasMediaBookingTicket} onClose={() => setPkgPanel(false)} onConfirm={(x) => sendPackageTicket({ request: x })} />}
+    {pkgPanel && <PackageRequestPopup releaseId={String(id)} label={release?.label} projectType={release?.project_type} again={!!hasMediaBookingTicket} onClose={() => setPkgPanel(false)} onConfirm={(x) => sendPackageTicket({ request: x })} />}
     </AppShell>
   );
 }

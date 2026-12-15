@@ -24,7 +24,7 @@ export async function GET(request) {
   const ctx = await loadBookingContext(supabaseAdmin, id);
   if (!ctx) return NextResponse.json({ error: "Release not found." }, { status: 404, headers: noStore });
   const { release, ...rest } = ctx;
-  return NextResponse.json({ release: { id: release.id, did: release.did, title: release.title, artist: release.main_artist, label: release.label, drive_link: release.drive_link }, ...rest }, { headers: noStore });
+  return NextResponse.json({ release: { id: release.id, did: release.did, title: release.title, artist: release.main_artist, label: ctx.labelName, drive_link: release.drive_link }, ...rest }, { headers: noStore });
 }
 
 export async function POST(request) {
@@ -36,11 +36,12 @@ export async function POST(request) {
   const ctx = await loadBookingContext(supabaseAdmin, b.release_id);
   if (!ctx) return NextResponse.json({ error: "Release not found." }, { status: 404, headers: noStore });
   const lineIds = (Array.isArray(b.line_ids) ? b.line_ids : []).filter((x) => ctx.lines.some((l) => l.id === x));
-  const input = { lineIds, extra: String(b.extra || "").slice(0, 1500), linkSound: String(b.link_sound || "").slice(0, 600), audioCut: String(b.audio_cut || "").slice(0, 600), lyricsLink: String(b.lyrics_link || "").slice(0, 600) };
+  const formKeys = (Array.isArray(b.form_keys) ? b.form_keys : []).filter((x) => (ctx.formItems || []).some((f) => f.key === x));
+  const input = { lineIds, formKeys, extra: String(b.extra || "").slice(0, 1500), linkSound: String(b.link_sound || "").slice(0, 600), audioCut: String(b.audio_cut || "").slice(0, 600), lyricsLink: String(b.lyrics_link || "").slice(0, 600) };
   if (b.action === "preview") return NextResponse.json({ html: buildBookingText(ctx, input).html }, { headers: noStore });
   if (b.action !== "send") return NextResponse.json({ error: "Unknown action." }, { status: 400, headers: noStore });
   if (!ctx.locked) return NextResponse.json({ error: "Nghệ sĩ chưa chốt gói — chưa gửi được booking." }, { status: 400, headers: noStore });
-  if (!lineIds.length && !input.extra.trim()) return NextResponse.json({ error: "Hãy tick ít nhất một hạng mục (hoặc ghi hạng mục khác)." }, { status: 400, headers: noStore });
+  if (!lineIds.length && !formKeys.length && !input.extra.trim()) return NextResponse.json({ error: "Hãy tick ít nhất một hạng mục (hoặc ghi hạng mục khác)." }, { status: 400, headers: noStore });
   if (!b.resend) {
     const again = lineIds.filter((x) => ctx.sentMap[x]);
     if (again.length) return NextResponse.json({ error: "Có hạng mục đã gửi trước đó. Bật “Cho phép gửi lại” nếu muốn gửi lại." }, { status: 400, headers: noStore });

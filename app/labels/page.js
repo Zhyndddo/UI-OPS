@@ -171,6 +171,13 @@ export default function LabelsPage() {
   // cascades: auto-sign the label's overall Contract if this is its first
   // done tag, and (Publishing only) lock Phụ Lục Publishing on every
   // release under this label.
+  // Round 828 — releases keep their own text copy of the label name, so every rename / "Contract Signed" must be mirrored there (the DB trigger in
+  // sql/pending/add-round828-label-name-cascade.sql does the same for edits made elsewhere).
+  async function cascadeReleaseLabel(oldName, newName) {
+    if (!oldName || !newName || oldName === newName) return;
+    try { await supabase.from("releases").update({ label: newName }).eq("label", oldName); } catch { /* the trigger covers it */ }
+  }
+
   async function markTagDone(label, tag, entryPatch) {
     const entry = { ...(label.hop_tac_status?.[tag] || {}), ...entryPatch, done: true };
     const nextStatus = { ...(label.hop_tac_status || {}), [tag]: entry };
@@ -180,6 +187,7 @@ export default function LabelsPage() {
     if (hasLabelPrefix(updated.label_name)) {
       const stripped = stripLabelPrefix(updated.label_name);
       await supabase.from("labels").update({ label_name: stripped, contract_signed: true }).eq("id", updated.id);
+      await cascadeReleaseLabel(updated.label_name, stripped);
       updated = { ...updated, label_name: stripped, contract_signed: true };
     }
     // Item 6 — Publishing only for now (see lib/labelHopTacStatus.js's
@@ -389,6 +397,7 @@ export default function LabelsPage() {
     const newName = hasLabelPrefix(label.label_name) ? LABEL_PREFIX + suffix : suffix;
     setLabels((prev) => prev.map((l) => (l.id === label.id ? { ...l, label_name: newName } : l)));
     await supabase.from("labels").update({ label_name: newName }).eq("id", label.id);
+    await cascadeReleaseLabel(label.label_name, newName);
   }
 
   async function updateField(label, field, value) {
@@ -401,6 +410,7 @@ export default function LabelsPage() {
     const stripped = stripLabelPrefix(label.label_name);
     setLabels((prev) => prev.map((l) => (l.id === label.id ? { ...l, label_name: stripped, contract_signed: true } : l)));
     await supabase.from("labels").update({ label_name: stripped, contract_signed: true }).eq("id", label.id);
+    await cascadeReleaseLabel(label.label_name, stripped);
   }
 
   async function deleteLabel(label) {
