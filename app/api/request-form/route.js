@@ -1,7 +1,8 @@
 // Round 823 — PUBLIC request form (no login): Manual claim / Gỡ bài / Khác. Stored in request_submissions, AR turns it into a ticket.
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
-import { cleanRequestForm, requestCode, requestTitle, REQUEST_KINDS } from "../../../lib/requestForm";
+import { randomUUID } from "crypto";
+import { cleanRequestForm, requestCode, requestTitle, requestStatusUrl, REQUEST_KINDS } from "../../../lib/requestForm";
 import { countHits, addHit, clientIp } from "../../../lib/eventRateLimit";
 import { rightsMailer } from "../../../lib/mailer";
 import { notifyArGroup, eh } from "../../../lib/phaiSinhNotify";
@@ -20,7 +21,11 @@ export async function POST(request) {
   if (!c.ok) return NextResponse.json({ error: c.error }, { status: 400, headers: noStore });
   const d = c.data;
   addHit("rqform:" + ip);
-  const { data, error } = await supabaseAdmin.from("request_submissions").insert({ kind: d.kind, sender_name: d.sender_name, sender_role: d.sender_role, contact_email: d.contact_email, label: d.label, payload: d }).select("id").single();
+  // Round 832 — the id is made here so the tracking code can be stored with the row (the public status page looks a request up by code + email).
+  // If the `code` column does not exist yet (SQL not run) the insert is retried without it: the form must never break.
+  const id = randomUUID(), row = { id, kind: d.kind, sender_name: d.sender_name, sender_role: d.sender_role, contact_email: d.contact_email, label: d.label, payload: d };
+  let { data, error } = await supabaseAdmin.from("request_submissions").insert({ ...row, code: requestCode(id) }).select("id").single();
+  if (error && /column .*code|'code'/i.test(error.message || "")) ({ data, error } = await supabaseAdmin.from("request_submissions").insert(row).select("id").single());
   if (error || !data) {
     console.error("request-form insert failed:", error?.message);
     const missing = /relation .* does not exist|Could not find the table/i.test(error?.message || "");
@@ -28,12 +33,13 @@ export async function POST(request) {
   }
   const code = requestCode(data.id), kindName = REQUEST_KINDS[d.kind].vi, title = requestTitle(d);
   const base = process.env.NEXT_PUBLIC_SITE_URL || "https://internal.vieent.com";
+  const statusUrl = requestStatusUrl(base, code);
   const tg = notifyArGroup(`<b>📨 Yêu cầu mới từ đối tác</b> · ${code}\n${eh(kindName)} — ${eh(title)}\n${eh(d.sender_name)} · ${eh(d.label)}\n${base}/tickets/yeu-cau-doi-tac?code=${code}`);
   const mail = (async () => {
     const m = rightsMailer(); if (!m) return false;
     try {
       await m.transport.sendMail({ from: m.from, replyTo: m.replyTo, to: d.contact_email, subject: `VIEENT — Đã nhận yêu cầu ${code}: ${title}`.slice(0, 150),
-        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>VIEENT đã nhận yêu cầu <b>${eh(kindName)}</b> của bạn. Mã tham chiếu: <b style="font-size:16px">${code}</b></p><p><b>${eh(title)}</b><br>Label: ${eh(d.label)}</p><p>Bộ phận AR sẽ kiểm tra và liên hệ lại qua email này nếu cần bổ sung. Khi cần hỏi, hãy ghi kèm mã ${code}.</p></div>` });
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>VIEENT đã nhận yêu cầu <b>${eh(kindName)}</b> của bạn. Mã tham chiếu: <b style="font-size:16px">${code}</b></p><p><b>${eh(title)}</b><br>Label: ${eh(d.label)}</p><p>Bộ phận AR sẽ kiểm tra và liên hệ lại qua email này nếu cần bổ sung. Khi cần hỏi, hãy ghi kèm mã ${code}.</p><p>Theo dõi tình trạng yêu cầu: <a href="${statusUrl}">${statusUrl}</a> (nhập mã ${code} và email này).</p></div>` });
       return true;
     } catch (e) { console.error("[request-form mail]", e.message); return false; }
   })();

@@ -1,7 +1,7 @@
 // Round 823 — AR side of the public request form. GET ?list=new|ticket|rejected|all ; POST { action: "convert"|"reject"|"reopen", id, reason }
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
-import { requestCode, requestTitle, REQUEST_KINDS, buildRequestTicketData, needsDidLookup } from "../../../../lib/requestForm";
+import { requestCode, requestTitle, requestStatusUrl, REQUEST_KINDS, buildRequestTicketData, needsDidLookup } from "../../../../lib/requestForm";
 import { rightsMailer } from "../../../../lib/mailer";
 import { notifyArGroup, eh } from "../../../../lib/phaiSinhNotify";
 
@@ -48,7 +48,7 @@ export async function POST(request) {
     await supabaseAdmin.from("request_submissions").update({ status: "rejected", reject_reason: reason || null, handled_by: me.name || me.email, handled_at: now }).eq("id", id).neq("status", "ticket");
     let emailed = false; const m = rightsMailer();
     if (m && sub.contact_email) {
-      try { await m.transport.sendMail({ from: m.from, replyTo: m.replyTo, to: sub.contact_email, subject: `VIEENT — Yêu cầu ${code} chưa được chấp nhận`, html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>Yêu cầu <b>${eh(requestTitle(p))}</b> (mã ${code}) chưa thể xử lý.${reason ? `<br><b>Lý do:</b> ${eh(reason)}` : ""}</p><p>Bạn có thể gửi lại yêu cầu đã chỉnh sửa tại cùng đường link form.</p></div>` }); emailed = true; }
+      try { await m.transport.sendMail({ from: m.from, replyTo: m.replyTo, to: sub.contact_email, subject: `VIEENT — Yêu cầu ${code} chưa được chấp nhận`, html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>Yêu cầu <b>${eh(requestTitle(p))}</b> (mã ${code}) chưa thể xử lý.${reason ? `<br><b>Lý do:</b> ${eh(reason)}` : ""}</p><p>Bạn có thể gửi lại yêu cầu đã chỉnh sửa tại cùng đường link form.</p><p>Xem tình trạng: <a href="${requestStatusUrl(process.env.NEXT_PUBLIC_SITE_URL || "https://internal.vieent.com", code)}">${code}</a></p></div>` }); emailed = true; }
       catch (e) { console.error("[request reject mail]", e.message); }
     }
     return NextResponse.json({ ok: true, emailed }, { headers: noStore });
@@ -66,9 +66,18 @@ export async function POST(request) {
     if ((hits || []).length === 1) did = hits[0].did || "";
   }
   const data = buildRequestTicketData(sub, who, code, did);
-  const { data: created, error } = await supabaseAdmin.from("tickets").insert({ tab_id: tab.id, data, status: tab.default_status, status_log: { [tab.default_status]: now }, requester_segment: null, requester_name: `${p.sender_name} (form công khai)`, requester_profile_id: null }).select("id").single();
+  const { data: created, error } = await supabaseAdmin.from("tickets").insert({ tab_id: tab.id, data, status: tab.default_status, status_log: { [tab.default_status]: now }, requester_segment: null, requester_name: `${p.sender_name} (form công khai)`, requester_profile_id: null, pic_profile_id: me.id, pic_profile_ids: [me.id] }).select("id").single();
   if (error || !created) return NextResponse.json({ error: `Không tạo được ticket: ${error?.message || "unknown"}` }, { status: 500, headers: noStore });
   await supabaseAdmin.from("request_submissions").update({ status: "ticket", ticket_id: created.id, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
+  // Round 832 — tell the sender their request was taken (status page link); a mail failure never blocks the ticket
+  let emailed = false; const mm = rightsMailer();
+  if (mm && sub.contact_email) {
+    try {
+      const url = requestStatusUrl(process.env.NEXT_PUBLIC_SITE_URL || "https://internal.vieent.com", code);
+      await mm.transport.sendMail({ from: mm.from, replyTo: mm.replyTo, to: sub.contact_email, subject: `VIEENT — Yêu cầu ${code} đã được tiếp nhận`, html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>Yêu cầu <b>${eh(requestTitle(p))}</b> (mã ${code}) đã được bộ phận AR tiếp nhận và đang được xử lý.</p><p>Theo dõi tình trạng: <a href="${url}">${url}</a> (nhập mã ${code} và email này).</p></div>` });
+      emailed = true;
+    } catch (e) { console.error("[request convert mail]", e.message); }
+  }
   await notifyArGroup(`<b>✅ Yêu cầu đã tạo ticket</b> · ${code}\n${eh(REQUEST_KINDS[sub.kind].vi)} — ${eh(requestTitle(p))}\n(${eh(p.sender_name)} · ${eh(p.label)}) · bởi ${eh(me.name || me.email)}`);
-  return NextResponse.json({ ok: true, ticket_id: created.id }, { headers: noStore });
+  return NextResponse.json({ ok: true, ticket_id: created.id, emailed }, { headers: noStore });
 }

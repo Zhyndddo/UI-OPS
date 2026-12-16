@@ -74,6 +74,7 @@ export default function Page() {
                 {Object.entries(p.values || {}).map(([k, v]) => <div key={k} style={{ ...line, whiteSpace: "pre-wrap" }}><b>{k}:</b> {typeof v === "object" ? Object.entries(v).map(([pk, x]) => `${pk}: ${x}`).join(" | ") : v}</div>)}
                 {p.note && <div style={{ ...line, whiteSpace: "pre-wrap" }}><b>Ghi chú:</b>{"\n"}{p.note}</div>}
               </>) : (REQUEST_KINDS[r.kind]?.fields || []).filter((fl) => p[fl.key]).map((fl) => <div key={fl.key} style={{ ...line, whiteSpace: "pre-wrap" }}><b>{fl.label}:</b>{fl.type === "textarea" ? "\n" : " "}{p[fl.key]}</div>)}
+              {p.proof && <div style={line}><b>Minh chứng:</b> <a href={p.proof} target="_blank" rel="noreferrer">{p.proof}</a></div>}
               {r.reject_reason && <div style={line}><b>Lý do từ chối:</b> {r.reject_reason}</div>}
               {r.handled_by && <div style={{ ...line, opacity: 0.7 }}>Xử lý bởi {r.handled_by} · {r.handled_at ? fmt(r.handled_at) : ""}</div>}
               {r.status === "ticket" && <div style={line}><Link href={routeOf(r.kind)}>Mở danh sách ticket →</Link></div>}

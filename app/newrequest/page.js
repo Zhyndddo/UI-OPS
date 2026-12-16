@@ -2,7 +2,7 @@
 // Round 823/824 — PUBLIC request form (no login), driven by lib/requestForm.js: every kind shows the fields of the ticket it becomes.
 // Label + sender are carried from /VIEENTforartists (or typed here). AR sees it in /tickets/yeu-cau-doi-tac.
 import { useEffect, useState } from "react";
-import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
+import { card, inp, Field, hintS, OR, FileSlot } from "../../lib/ReleaseInfoSections";
 import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
 import { getCarry, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
 import { REQUEST_KINDS, REQUEST_GROUPS } from "../../lib/requestForm";
@@ -17,6 +17,8 @@ export default function NewRequestPage() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const [inboxKey, setInboxKey] = useState("");   // Round 832 — upload session for the optional proof file (Drive _INBOX/<key>)
+  useEffect(() => { try { const a = new Uint8Array(12); crypto.getRandomValues(a); setInboxKey([...a].map((x) => x.toString(16).padStart(2, "0")).join("")); } catch { /* upload box stays hidden */ } }, []);
   useEffect(() => {
     const c = getCarry(); if (c) setF((o) => ({ ...o, label: c.label || "", sender_name: c.sender_name || "", sender_role: c.sender_role || "", contact_email: c.contact_email || "" }));
     try { const k = new URLSearchParams(window.location.search).get("kind"); if (k && REQUEST_KINDS[k]) setF((o) => ({ ...o, kind: k })); } catch { /* ignore */ }
@@ -28,7 +30,7 @@ export default function NewRequestPage() {
   async function submit() {
     setErr(""); setBusy(true);
     try {
-      const r = await fetch("/api/request-form", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ form: f }) });
+      const r = await fetch("/api/request-form", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ form: { ...f, inbox_key: inboxKey } }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
       setDone(j); try { window.scrollTo({ top: 0 }); } catch { /* ignore */ }
@@ -41,7 +43,8 @@ export default function NewRequestPage() {
       <h1 style={{ fontSize: 26, color: OR }}>{L("Đã nhận yêu cầu của bạn")}</h1>
       <div style={card}><p style={{ margin: 0 }}>{L("Mã tham chiếu")}: <b style={{ fontSize: 18 }}>{done.code}</b></p>
         <p style={hintS}>{done.emailed ? L("Chúng tôi đã gửi email xác nhận tới địa chỉ bạn nhập.") : L("Chưa gửi được email xác nhận — hãy lưu lại mã trên.")}</p>
-        <button type="button" onClick={() => { setDone(null); setF((o) => ({ label: o.label, sender_name: o.sender_name, sender_role: o.sender_role, contact_email: o.contact_email, kind: "", request_type: "", platforms: [], values: {} })); }} style={{ marginTop: 8, padding: "10px 16px", borderRadius: 10, border: "1px solid #ccc", background: "#fff", cursor: "pointer" }}>{L("Gửi yêu cầu khác")}</button></div>
+        <p style={{ margin: "10px 0 0" }}><a href={`/newrequest/status?code=${encodeURIComponent(done.code)}`} style={{ color: OR, fontWeight: 800 }}>{L("Xem tình trạng yêu cầu →")}</a></p>
+        <button type="button" onClick={() => { setDone(null); setF((o) => ({ label: o.label, sender_name: o.sender_name, sender_role: o.sender_role, contact_email: o.contact_email, kind: "", request_type: "", platforms: [], values: {}, proof: "" })); try { const a = new Uint8Array(12); crypto.getRandomValues(a); setInboxKey([...a].map((x) => x.toString(16).padStart(2, "0")).join("")); } catch { /* keep the old key */ } }} style={{ marginTop: 8, padding: "10px 16px", borderRadius: 10, border: "1px solid #ccc", background: "#fff", cursor: "pointer" }}>{L("Gửi yêu cầu khác")}</button></div>
     </div>);
   const k = f.kind, K = REQUEST_KINDS[k];
   const input = (fl, val, on) => fl.type === "textarea" ? <textarea style={{ ...inp, minHeight: fl.max > 1000 ? 100 : 76 }} value={val || ""} maxLength={fl.max || 4000} onChange={(e) => on(e.target.value)} />
@@ -94,6 +97,10 @@ export default function NewRequestPage() {
         <div style={card}>
           <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L(K.vi)}</h2>
           {K.fields.map((fl) => <Field key={fl.key} label={`${L(fl.label)}${fl.required ? " *" : ""}`}>{input(fl, f[fl.key], (v) => set(fl.key, v))}</Field>)}
+        </div>)}
+      {K && inboxKey && (
+        <div style={card}>
+          <FileSlot inboxKey={inboxKey} field="proof.image" label={L("Minh chứng (không bắt buộc)")} hint={L("ảnh chụp màn hình, hợp đồng, giấy ủy quyền… hoặc dán link Google Drive")} value={f.proof || ""} onChange={(v) => set("proof", v)} accept="image/*,.pdf,.doc,.docx" />
         </div>)}
       {err && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "0 0 12px", fontWeight: 600 }}>{err}</div>}
       <button type="button" disabled={busy || !k} onClick={submit} style={{ width: "100%", padding: "16px", background: OR, color: "#fff", border: "none", borderRadius: 14, fontSize: 18, fontWeight: 800, cursor: busy || !k ? "not-allowed" : "pointer", opacity: busy || !k ? 0.6 : 1 }}>{busy ? L("Đang gửi…") : L("Gửi yêu cầu")}</button>

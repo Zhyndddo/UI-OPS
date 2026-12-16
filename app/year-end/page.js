@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell from "../../lib/AppShell";
 import { supabase } from "../../lib/supabaseClient";
 import { useAuth } from "../../lib/AuthContext";
@@ -14,7 +14,7 @@ const th = { textAlign: "left", padding: "6px 10px", fontSize: 11, color: "var(-
 const td = { padding: "6px 10px", fontSize: 13, borderBottom: "1px solid var(--border)", verticalAlign: "top" };
 const tabBtn = (on) => ({ padding: "6px 12px", borderRadius: 8, border: "1px solid var(--border)", background: on ? "#ff7a1a" : "transparent", color: on ? "#fff" : "inherit", fontWeight: 700, cursor: "pointer", fontSize: 12 });
 
-const TABS = [["overview", "Tổng quan"], ["music", "Music"], ["artist", "Artist"], ["moment", "Moment"], ["project", "Project"], ["months", "12 tháng"]];
+const TABS = [["overview", "Tổng quan"], ["music", "Music"], ["artist", "Artist"], ["moment", "Moment"], ["project", "Project"], ["months", "12 tháng"], ["data", "Dữ liệu"], ["visual", "Trực quan"], ["card", "Thẻ nghệ sĩ"]];
 
 function Table({ head, rows }) {
   return (
@@ -27,6 +27,34 @@ function Table({ head, rows }) {
   );
 }
 
+
+const ORANGE = "#ff7a1a";
+const fmt = (n) => (n == null || n === "" ? "" : Number(n).toLocaleString("en-US"));
+
+// Round 832 — one-colour horizontal bar chart (single series: no palette needed, value printed at the end of each bar, hover shows the exact number).
+function Bars({ title, rows, unit = "" }) {
+  const [hover, setHover] = useState(null);
+  const max = Math.max(1, ...rows.map((r) => r.v || 0));
+  if (!rows.length) return null;
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <h4 style={{ margin: "0 0 8px" }}>{title}</h4>
+      <div role="img" aria-label={title}>
+        {rows.map((r, i) => (
+          <div key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} title={`${r.k}: ${fmt(r.v)}${unit}`}
+            style={{ display: "grid", gridTemplateColumns: "minmax(90px, 200px) 1fr 90px", gap: 8, alignItems: "center", padding: "3px 0", opacity: hover == null || hover === i ? 1 : 0.55 }}>
+            <div style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.k}</div>
+            <div style={{ background: "var(--border)", borderRadius: 4, height: 12 }}>
+              <div style={{ width: `${Math.max(1, ((r.v || 0) / max) * 100)}%`, height: 12, background: ORANGE, borderRadius: "0 4px 4px 0" }} />
+            </div>
+            <div style={{ fontSize: 12, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{r.label ?? fmt(r.v)}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function YearEndPage() {
   const { profile } = useAuth();
   const [year, setYear] = useState(new Date().getFullYear());
@@ -35,6 +63,64 @@ export default function YearEndPage() {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState("overview");
   const [month, setMonth] = useState(1);
+  // Round 832 — LabelMaster top-stream fetch (preview first, nothing saved until confirmed)
+  const [lbm, setLbm] = useState({ phase: "idle", keys: null, states: null, preview: null, msg: "", err: "" });
+  const timer = useRef(null);
+  const [cardArtist, setCardArtist] = useState(0);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  async function lbmCall(body) {
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await fetch("/api/lbm-streams", { method: "POST", headers: { Authorization: `Bearer ${session?.access_token || ""}`, "Content-Type": "application/json" }, body: JSON.stringify({ year, ...body }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
+    return j;
+  }
+  async function lbmPoll(keys, tries) {
+    try {
+      const j = await lbmCall({ action: "poll", keys });
+      if (j.ready) { setLbm((x) => ({ ...x, phase: "preview", states: j.states, preview: j.preview, msg: "" })); return; }
+      if (tries > 60) throw new Error("LabelMaster chạy báo cáo quá lâu (hơn 15 phút). Thử lại sau.");
+      setLbm((x) => ({ ...x, states: j.states, msg: `Đang chờ LabelMaster (lần ${tries + 1})…` }));
+      timer.current = setTimeout(() => lbmPoll(keys, tries + 1), 15000);
+    } catch (e) { setLbm((x) => ({ ...x, phase: "idle", err: e.message })); }
+  }
+  // Round 833 — on the Data tab: remember the last job. Unsaved job younger than 6 h -> resume it; otherwise just show how old the saved numbers are.
+  const [lbmInfo, setLbmInfo] = useState(null);
+  useEffect(() => {
+    if (tab !== "data" || !data || lbmInfo !== null || lbm.phase !== "idle") return;
+    setLbmInfo(false);
+    lbmCall({ action: "latest" }).then((j) => {
+      setLbmInfo({ lastSaved: j.lastSaved || null, job: j.job || null });
+      const job = j.job;
+      if (job && !job.saved_at && Date.now() - new Date(job.started_at).getTime() < 6 * 3600 * 1000) {
+        setLbm({ phase: "running", keys: job.keys, states: null, preview: null, msg: "Tiếp tục báo cáo đã gửi trước đó…", err: "" });
+        lbmPoll(job.keys, 0);
+      }
+    }).catch(() => setLbmInfo({ lastSaved: null, job: null }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, data]);
+
+  async function lbmStart() {
+    if (timer.current) clearTimeout(timer.current);
+    setLbm({ phase: "running", keys: null, states: null, preview: null, msg: "Đang gửi yêu cầu cho LabelMaster…", err: "" });
+    try {
+      const j = await lbmCall({ action: "start" });
+      setLbm((x) => ({ ...x, keys: j.keys, msg: "Đã gửi, mỗi báo cáo cần 2–10 phút." }));
+      timer.current = setTimeout(() => lbmPoll(j.keys, 0), 8000);
+    } catch (e) { setLbm({ phase: "idle", keys: null, states: null, preview: null, msg: "", err: e.message }); }
+  }
+  async function lbmSave() {
+    if (!lbm.keys) return;
+    const n = ["Stream", "Short"].reduce((a, ct) => a + (lbm.preview?.[ct]?.matched?.length || 0), 0);
+    if (!window.confirm(`Lưu ${n} dòng số stream của năm ${year} vào app?\nChỉ ghi bảng số stream; không đổi gì trên LabelMaster hay trên sản phẩm.`)) return;
+    setLbm((x) => ({ ...x, phase: "saving", err: "" }));
+    try {
+      const j = await lbmCall({ action: "save", keys: lbm.keys });
+      setLbm((x) => ({ ...x, phase: "done", msg: `Đã lưu ${j.saved} dòng.` }));
+      load();
+    } catch (e) { setLbm((x) => ({ ...x, phase: "preview", err: e.message })); }
+  }
 
   const load = useCallback(async () => {
     setBusy(true); setErr("");
@@ -139,6 +225,82 @@ export default function YearEndPage() {
                 <Table head={["DID", "Loại dự án", "Label", "Dự án", "Nghệ sĩ", "Feature", "Thể loại", "Ngày"]} rows={(data.months[month - 1]?.rows || []).map((r) => [r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[10]])} />
               </div>
             )}
+
+            {tab === "data" && (
+              <div style={card}>
+                <h4 style={{ margin: "0 0 6px" }}>Stream từ LabelMaster (top 100 mỗi loại, năm {data.year})</h4>
+                <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 8 }}>
+                  Dùng kết nối LabelMaster của chính bạn. Chỉ đọc báo cáo, rồi ghép với sản phẩm bằng mã LBM, UPC, hoặc tên bài + nghệ sĩ. Bạn xem trước, bấm Lưu mới ghi vào app.
+                  {data.lbm?.fetchedAt ? ` Đang dùng số đã lưu lúc ${String(data.lbm.fetchedAt).slice(0, 16).replace("T", " ")} UTC (${data.lbm.releases} sản phẩm), không cần chờ; bấm lấy lại chỉ khi muốn làm mới.` : " Chưa lưu lần nào."}
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+                  <button style={btn} onClick={lbmStart} disabled={lbm.phase === "running" || lbm.phase === "saving"}>{lbm.phase === "running" ? "Đang chạy…" : data.lbm?.fetchedAt ? "Làm mới số stream từ LabelMaster" : "Lấy top stream từ LabelMaster"}</button>
+                  {lbm.phase === "preview" && <button style={{ ...btn, background: "#1f9d55" }} onClick={lbmSave}>Lưu vào app</button>}
+                  {lbm.msg && <span style={{ fontSize: 12 }}>{lbm.msg}</span>}
+                </div>
+                {lbm.err && <div style={{ color: "#d33", fontSize: 13, marginBottom: 8 }}>{lbm.err}</div>}
+                {lbm.states && lbm.phase === "running" && <div style={{ fontSize: 12, marginBottom: 8 }}>Stream: {lbm.states.Stream} · Short: {lbm.states.Short}</div>}
+                {lbm.preview && ["Stream", "Short"].map((ct) => (
+                  <div key={ct} style={{ marginBottom: 10 }}>
+                    <b>{ct}</b>: {lbm.preview[ct].total} dòng, ghép được {lbm.preview[ct].matched.length}, chưa ghép {lbm.preview[ct].unmatchedCount ?? lbm.preview[ct].unmatched.length}
+                    <Table head={["#", "Sản phẩm trong app", "Nghệ sĩ", "Streams", "Ghép bằng"]} rows={lbm.preview[ct].matched.slice(0, 15).map((m) => [m.rank, m.release.title, m.release.main_artist, fmt(m.streams), m.how])} />
+                    {lbm.preview[ct].unmatched.length > 0 && <details><summary style={{ fontSize: 12, cursor: "pointer" }}>Chưa ghép ({lbm.preview[ct].unmatched.length} đầu tiên, có thể là sản phẩm không có trong app hoặc phát hành năm khác)</summary>
+                      <Table head={["#", "Tên trên LBM", "Nghệ sĩ", "Streams"]} rows={lbm.preview[ct].unmatched.map((u) => [u.rank, u.title, u.artist, fmt(u.streams)])} /></details>}
+                  </div>
+                ))}
+                <h4 style={{ margin: "14px 0 6px" }}>Dữ liệu còn thiếu ({data.quality.withGaps}/{data.quality.checked} sản phẩm đã phát hành trong năm)</h4>
+                <Table head={["Trường", "Thiếu"]} rows={data.quality.perField.map((f) => [f.k, f.missing])} />
+                <Table head={["DID", "Bài", "Nghệ sĩ", "Ngày", "Đang thiếu"]} rows={data.quality.rows.slice(0, 40).map((r) => [r.did, r.title, r.artist, r.date, r.missing.join(", ")])} />
+                <div style={{ fontSize: 12, color: "var(--text-faint)" }}>Chỉ hiện 40 sản phẩm thiếu nhiều nhất (bảng đầy đủ nằm ở sheet "DỮ LIỆU THIẾU" khi xuất Excel). Credits thiếu của sản phẩm mới thường do sản phẩm chưa lên LabelMaster; chạy lại backfill credits sau khi LBM có dữ liệu.</div>
+              </div>
+            )}
+            {tab === "visual" && (
+              <div style={card}>
+                <Bars title="Số dự án theo tháng" rows={o.byMonth.map((m) => ({ k: `Tháng ${m.m}`, v: m.count }))} />
+                <Bars title="Nhóm thể loại" rows={o.groups.map((g) => ({ k: g.k, v: g.count, label: `${g.count} (${g.pct}%)` }))} />
+                <Bars title="Top 10 nghệ sĩ theo số dự án" rows={[...data.artist.top].sort((a, b) => b.releases - a.releases).slice(0, 10).map((a) => ({ k: a.name, v: a.releases }))} />
+                {data.lbm?.stream?.rows?.length > 0 && <Bars title="Top 10 sản phẩm theo Stream (LabelMaster)" rows={data.lbm.stream.rows.slice(0, 10).map((r) => ({ k: `${r.title} · ${r.artist}`, v: r.streams, label: shortCount(r.streams) }))} />}
+                {data.lbm?.short?.rows?.length > 0 && <Bars title="Top 10 sản phẩm theo Short (LabelMaster)" rows={data.lbm.short.rows.slice(0, 10).map((r) => ({ k: `${r.title} · ${r.artist}`, v: r.streams, label: shortCount(r.streams) }))} />}
+                {!(data.lbm?.stream?.rows?.length) && <div style={{ fontSize: 12, color: "var(--text-faint)" }}>Chưa có số stream LabelMaster: vào tab "Dữ liệu" để lấy, rồi quay lại đây.</div>}
+              </div>
+            )}
+            {tab === "card" && (() => {
+              const a = data.artist.top[cardArtist] || data.artist.top[0];
+              if (!a) return <div style={card}>Chưa có nghệ sĩ.</div>;
+              const nm = String(a.name || "").toLowerCase();
+              const songs = data.months.flatMap((m) => m.rows).filter((r) => String(r[5] || "").toLowerCase().includes(nm)).sort((x, y) => String(x[10]).localeCompare(String(y[10])));
+              const lbmRows = [...(data.lbm?.stream?.rows || []), ...(data.lbm?.short?.rows || [])].filter((r) => String(r.artist || "").toLowerCase().includes(nm));
+              return (
+                <div>
+                  <style>{"@media print { body * { visibility: hidden; } .yec-print, .yec-print * { visibility: visible; } .yec-print { position: absolute; left: 0; top: 0; width: 100%; border: none !important; } }"}</style>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+                    <select value={cardArtist} onChange={(e) => setCardArtist(Number(e.target.value))} style={{ padding: 6, borderRadius: 6, border: "1px solid var(--border)", background: "transparent", color: "inherit", maxWidth: 260 }}>
+                      {data.artist.top.map((x, i) => <option key={i} value={i}>{x.n}. {x.name}</option>)}
+                    </select>
+                    <button style={btn} onClick={() => window.print()}>In / Lưu PDF</button>
+                    <span style={{ fontSize: 12, color: "var(--text-faint)" }}>Chọn nghệ sĩ rồi In; trong hộp thoại in chọn "Lưu dưới dạng PDF" để gửi lại cho nghệ sĩ.</span>
+                  </div>
+                  <div className="yec-print" style={{ ...card, maxWidth: 760, background: "#fff", color: "#111" }}>
+                    <div style={{ fontSize: 11, letterSpacing: 2, color: ORANGE, fontWeight: 800 }}>VIEENT ON RECORD {data.year}</div>
+                    <h2 style={{ margin: "4px 0 2px", fontSize: 28 }}>{a.name}</h2>
+                    <div style={{ fontSize: 13, color: "#555", marginBottom: 12 }}>{a.isNew ? "Nghệ sĩ mới của VIEENT trong năm" : "Nghệ sĩ đồng hành cùng VIEENT"}</div>
+                    <div style={{ display: "flex", gap: 22, flexWrap: "wrap", marginBottom: 14 }}>
+                      {[["Dự án trong năm", a.releases], ["Streams LabelMaster", a.lbmStreams ? shortCount(a.lbmStreams) : (a.lbmReleaseStreams ? shortCount(a.lbmReleaseStreams) : "")], ["Spotify monthly listeners", a.monthlyListeners ? fmt(a.monthlyListeners) : ""]].filter(([, v]) => v !== "" && v != null).map(([k, v]) => (
+                        <div key={k}><div style={{ fontSize: 26, fontWeight: 800 }}>{v}</div><div style={{ fontSize: 11, color: "#555" }}>{k}</div></div>
+                      ))}
+                    </div>
+                    {songs.length > 0 && <>
+                      <div style={{ fontWeight: 700, margin: "6px 0" }}>Các dự án phát hành</div>
+                      {songs.map((r, i) => <div key={i} style={{ fontSize: 13, padding: "3px 0", borderBottom: "1px solid #eee" }}>{r[10]} · {r[4]} <span style={{ color: "#777" }}>({r[2]})</span></div>)}
+                    </>}
+                    {lbmRows.length > 0 && <>
+                      <div style={{ fontWeight: 700, margin: "12px 0 6px" }}>Số nghe nổi bật (LabelMaster, nằm trong top)</div>
+                      {lbmRows.slice(0, 8).map((r, i) => <div key={i} style={{ fontSize: 13, padding: "3px 0", borderBottom: "1px solid #eee" }}>{r.title} · {shortCount(r.streams)}</div>)}
+                    </>}
+                  </div>
+                </div>
+              );
+            })()}
             <div style={{ ...card, fontSize: 12 }}>
               <b>Cần nhập tay:</b>
               {data.manual.map((t, i) => <div key={i}>• {t}</div>)}

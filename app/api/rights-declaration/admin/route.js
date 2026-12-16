@@ -141,7 +141,9 @@ export async function GET(request) {
       rejected: keySet(rs.activeKeys || [], is.activeKeys || []),
       archived: keySet(rs.archivedKeys || [], is.archivedKeys || []),
     };
-    return NextResponse.json({ merged, phaiSinh, rights: { pending: dropHeld(pd.data, heldIds).length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
+    let requests = null;   // Round 832 — public /newrequest inbox: how many are still "new" (null when the table does not exist yet)
+    try { const rq = await supabaseAdmin.from("request_submissions").select("id", { count: "exact", head: true }).eq("status", "new"); if (!rq.error) requests = { pending: rq.count || 0 }; } catch { /* table missing */ }
+    return NextResponse.json({ merged, phaiSinh, requests, rights: { pending: dropHeld(pd.data, heldIds).length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
   }
   const list = q.get("list") || "pending";
   const text = (q.get("q") || "").trim().replace(/[%,()]/g, " ").slice(0, 80);
