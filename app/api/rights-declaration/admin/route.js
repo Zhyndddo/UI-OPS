@@ -246,6 +246,7 @@ export async function POST(request) {
   const lg = (action, extra = {}) => logRights(supabaseAdmin, { song_key, declaration_id: row.id, ticket_id: row.ticket_id, action, actor: me.name || me.id, ...extra });
   if (body.action === "resend_confirm") {   // Round 776 — AR re-sends the confirmation e-mail (current wording) with freshly drawn PDFs (made in the browser). test = send only to that address.
     const test = body.test ? String(body.test).trim().toLowerCase() : "";
+    const toEmail = body.to_email ? String(body.to_email).trim().toLowerCase() : "";   // Round 840 — corrected address for a mistyped sender e-mail (real send, not a test)
     const okMail = (x) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(x);
     if (test && !okMail(test)) return NextResponse.json({ error: "Email nhận thử không hợp lệ." }, { status: 400, headers: noStore });
     const pdf = (b) => { const v = String(b || ""); if (!v) return null; if (v.length > 5.6 * 1024 * 1024) return "big"; return Buffer.from(v, "base64"); };
@@ -258,18 +259,19 @@ export async function POST(request) {
     if (row.release_id) { const { data: rl } = await supabaseAdmin.from("releases").select("did").eq("id", row.release_id).maybeSingle(); did = rl?.did || ""; }
     const { subject, html } = buildRightsMailCurrent(row.verify_audit?.agreements?.form_lang, { d: row, replaced: false, reason: "", needsHolder: false, origin: siteOrigin(request) });
     const cc = notifyEmails().filter((x) => x.toLowerCase() !== String(row.contact_email || "").toLowerCase());
-    const to = test || row.contact_email || cc.join(", ");
+    if (toEmail && !okMail(toEmail)) return NextResponse.json({ error: "Email nhận không hợp lệ." }, { status: 400, headers: noStore });
+    const to = test || toEmail || row.contact_email || cc.join(", ");
     if (!to) return NextResponse.json({ error: "Khai báo này chưa có email người gửi." }, { status: 400, headers: noStore });
     const slug = (s, n = 60) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n).replace(/-+$/, "");
     const infoName = ["Thong-tin-phat-hanh", slug(did, 30), slug(row.song_title), slug(row.performer)].filter(Boolean).join("-") + ".pdf";
     try {
       await mail.transport.sendMail({
-        from: mail.from, replyTo: cc.length ? cc.join(", ") : mail.replyTo, to, ...(!test && row.contact_email && cc.length ? { cc: cc.join(", ") } : {}),
+        from: mail.from, replyTo: cc.length ? cc.join(", ") : mail.replyTo, to, ...(!test && (toEmail || row.contact_email) && cc.length ? { cc: cc.join(", ") } : {}),
         subject: test ? `[GỬI THỬ] ${subject}` : subject, html,
         attachments: [...(b1 ? [{ filename: "Khai-bao-ban-quyen.pdf", content: b1, contentType: "application/pdf" }] : []), ...(b2 ? [{ filename: infoName, content: b2, contentType: "application/pdf" }] : [])],
       });
     } catch (e) { return NextResponse.json({ error: "Không gửi được: " + e.message }, { status: 500, headers: noStore }); }
-    await lg(test ? "confirm_email_test" : "confirm_email_resent", { detail: { to, ...(test ? {} : { cc: cc.join(", ") }) } });
+    await lg(test ? "confirm_email_test" : "confirm_email_resent", { detail: { to, ...(test ? {} : { cc: cc.join(", ") }), ...(toEmail ? { corrected_address: true, stored_email: row.contact_email || null } : {}) } });
     return NextResponse.json({ ok: true, to }, { headers: noStore });
   }
   if (body.action === "draft_email") {   // Round 773 — test the DRAFT wording: one email to a test address only (never to the artist / groups)
