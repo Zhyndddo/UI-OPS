@@ -1,0 +1,13 @@
+import { buildBookingText } from "../../lib/bookingSend.js";
+import { mediaBookingText } from "../../lib/teamNotices.js";
+import { buildHoldNotice } from "../../lib/releaseHold.js";
+const rel = { id: "r1", did: "D1", title: "Bài Một", main_artist: "Nghệ Sĩ", label: "HĐ - VIEENT", release_date: "2026-12-26", release_time: "19:30", drive_link: "https://drive.google.com/x", link_share: "" };
+const ctx = { release: rel, packageName: "INT MEDIA", lines: [], formItems: [], lyrics: "", lyricsDoc: "", picHtml: '<a href="tg://user?id=1">An</a>' };
+const a = buildBookingText(ctx, {}).html;
+const b = buildBookingText({ ...ctx, picHtml: "" }, {}).html;
+const m = mediaBookingText(rel, "t1", "new", "Sender", null, "@an_thien");
+const m0 = mediaBookingText(rel, "t1", "new", "Sender", null, "");
+const h = buildHoldNotice(rel, "pending", "chờ ngày", "Zhyn", 2, "@an_thien");
+const h0 = buildHoldNotice(rel, "pending", "chờ ngày", "Zhyn", 2, "");
+const ok = [a.includes("• PIC: <a href"), !b.includes("PIC"), m.includes("PIC: @an_thien"), !m0.includes("PIC"), h.includes("PIC: @an_thien"), !h0.includes("PIC")];
+console.log(ok.map((x) => (x ? "ok" : "FAIL")).join(" "), ok.every(Boolean) ? "-> all passed" : "-> FAILED");

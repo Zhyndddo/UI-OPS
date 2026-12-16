@@ -56,7 +56,8 @@ async function handle(request) {
       const { data: tab } = await supabaseAdmin.from("ticket_tabs").select("id").eq("key", "media_booking").maybeSingle();
       if (tab) { const { data: t } = await supabaseAdmin.from("tickets").select("id").eq("tab_id", tab.id).eq("data->>releaseId", rel.did).is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle(); ticketId = t?.id || ""; }
     }
-    text = mediaBookingText(rel, ticketId, String(b?.variant || "new"), sender);
+    const mbPic = await picTag(supabaseAdmin, rel.ar_pic_profile_id).catch(() => "");
+    text = mediaBookingText(rel, ticketId, String(b?.variant || "new"), sender, null, mbPic);
   }
   const r = await postNotice(type, text, { onlyIfRouted: true, routes });
   return NextResponse.json(r.ok ? { ok: true, sent: r.sent } : { ok: false, error: r.error }, { status: r.ok ? 200 : 502 });
