@@ -35,8 +35,8 @@ export async function POST(request) {
       if (useAlias && alias.length < 2) return NextResponse.json({ error: "Biệt danh cần ít nhất 2 ký tự." }, { status: 400, headers: noStore });
       if (!caller && !guestId) {
         const ip = clientIp(request);
-        if (countHits("ms-guest:" + ip) >= 12) return NextResponse.json({ error: "Quá nhiều lượt tham gia từ mạng này, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
-        addHit("ms-guest:" + ip);
+        if (await countHits("ms-guest:" + ip) >= 12) return NextResponse.json({ error: "Quá nhiều lượt tham gia từ mạng này, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
+        await addHit("ms-guest:" + ip);
         newPass = makeGuestToken();
         if (!newPass) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
         p = newPass.id;

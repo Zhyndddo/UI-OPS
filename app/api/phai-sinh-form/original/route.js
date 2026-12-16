@@ -11,8 +11,8 @@ const noStore = { "Cache-Control": "no-store" };
 export async function GET(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("psorig:" + ip) >= 60) return NextResponse.json({ error: "Too many requests." }, { status: 429, headers: noStore });
-  addHit("psorig:" + ip);
+  if (await countHits("psorig:" + ip) >= 60) return NextResponse.json({ error: "Too many requests." }, { status: 429, headers: noStore });
+  await addHit("psorig:" + ip);
   const id = readRightsToken(new URL(request.url).searchParams.get("token"));
   if (!id) return NextResponse.json({ error: "Link không hợp lệ." }, { status: 404, headers: noStore });
   const { data } = await supabaseAdmin.from("releases").select("title, main_artist, did, label").eq("id", id).maybeSingle();

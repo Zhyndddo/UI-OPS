@@ -14,8 +14,8 @@ const norm = (s) => String(s || "").trim().toLowerCase();
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("pshist:" + ip) >= 12) return NextResponse.json({ error: "Quá nhiều lượt tra cứu. Thử lại sau ít phút." }, { status: 429, headers: noStore });
-  addHit("pshist:" + ip);
+  if (await countHits("pshist:" + ip) >= 12) return NextResponse.json({ error: "Quá nhiều lượt tra cứu. Thử lại sau ít phút." }, { status: 429, headers: noStore });
+  await addHit("pshist:" + ip);
   let body = {};
   try { body = await request.json(); } catch (e) { body = {}; }
   const label = norm(body.label), email = norm(body.email);

@@ -24,8 +24,8 @@ async function saved(id) {
 export async function GET(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const ip = clientIp(request);
-  if (countHits("ri-doc:" + ip) >= 40) return bad("Quá nhiều lượt tải. Thử lại sau ít phút.", 429);
-  addHit("ri-doc:" + ip);
+  if (await countHits("ri-doc:" + ip) >= 40) return bad("Quá nhiều lượt tải. Thử lại sau ít phút.", 429);
+  await addHit("ri-doc:" + ip);
   const u = new URL(request.url);
   const id = readRightsToken(u.searchParams.get("token"));
   const row = id ? await saved(id) : null;
@@ -41,8 +41,8 @@ export async function GET(request) {
 export async function POST(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const ip = clientIp(request);
-  if (countHits("ri-docs:" + ip) >= 15) return bad("Quá nhiều lần gửi. Thử lại sau ít phút.", 429);
-  addHit("ri-docs:" + ip);
+  if (await countHits("ri-docs:" + ip) >= 15) return bad("Quá nhiều lần gửi. Thử lại sau ít phút.", 429);
+  await addHit("ri-docs:" + ip);
   let b = null; try { b = await request.json(); } catch { /* below */ }
   const id = readRightsToken(b?.token);
   if (!id) return bad("Link không hợp lệ.", 404);

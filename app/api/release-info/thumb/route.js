@@ -13,8 +13,8 @@ const none = (status = 404) => new NextResponse(null, { status, headers: { "Cach
 export async function GET(request) {
   if (!supabaseAdmin) return none(500);
   const ip = clientIp(request);
-  if (countHits("ri-thumb:" + ip) >= 120) return none(429);
-  addHit("ri-thumb:" + ip);
+  if (await countHits("ri-thumb:" + ip) >= 120) return none(429);
+  await addHit("ri-thumb:" + ip);
   const id = readRightsToken(new URL(request.url).searchParams.get("token"));
   if (!id) return none();
   let url = "";

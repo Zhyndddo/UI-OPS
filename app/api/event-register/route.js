@@ -18,15 +18,15 @@ export async function POST(request) {
   const expected = clean(process.env.EVENT_REGISTER_CODE);
   if (!expected) return NextResponse.json({ error: "Đăng ký chưa được mở." }, { status: 503, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("reg-bad:" + ip) >= 8) return NextResponse.json({ error: "Nhập sai mã quá nhiều lần. Vui lòng thử lại sau 10 phút." }, { status: 429, headers: noStore });
-  if (countHits("reg:" + ip) >= 10 || countHits("reg:all") >= 400) return NextResponse.json({ error: "Có quá nhiều lượt đăng ký lúc này. Vui lòng thử lại sau ít phút." }, { status: 429, headers: noStore });
+  if (await countHits("reg-bad:" + ip) >= 8) return NextResponse.json({ error: "Nhập sai mã quá nhiều lần. Vui lòng thử lại sau 10 phút." }, { status: 429, headers: noStore });
+  if (await countHits("reg:" + ip) >= 10 || await countHits("reg:all") >= 400) return NextResponse.json({ error: "Có quá nhiều lượt đăng ký lúc này. Vui lòng thử lại sau ít phút." }, { status: 429, headers: noStore });
 
   let body = {};
   try { body = await request.json(); } catch (e) { return NextResponse.json({ error: "Dữ liệu không hợp lệ." }, { status: 400, headers: noStore }); }
   if (body.website) return NextResponse.json({ ok: true, fake: true }, { headers: noStore });   // honeypot: bots fill this hidden field
 
   const code = clean(body.code);
-  if (!code || !same(code, expected)) { addHit("reg-bad:" + ip); return NextResponse.json({ error: "Mã sự kiện không đúng." }, { status: 401, headers: noStore }); }
+  if (!code || !same(code, expected)) { await addHit("reg-bad:" + ip); return NextResponse.json({ error: "Mã sự kiện không đúng." }, { status: 401, headers: noStore }); }
 
   const name = String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 120);
   const email = String(body.email || "").trim().toLowerCase().slice(0, 160);
@@ -40,7 +40,7 @@ export async function POST(request) {
 
   const token = QR_PREFIX + randomBytes(16).toString("base64url");   // 22 chars after the prefix
   const png = qrPng(token, 8);
-  addHit("reg:" + ip); addHit("reg:all");
+  await addHit("reg:" + ip); await addHit("reg:all");
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25000);

@@ -12,8 +12,8 @@ const miss = () => NextResponse.json({ found: false }, { headers: noStore });
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("rqstatus:" + ip) >= 20) return NextResponse.json({ error: "Bạn tra cứu quá nhiều lần, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
-  addHit("rqstatus:" + ip);
+  if (await countHits("rqstatus:" + ip) >= 20) return NextResponse.json({ error: "Bạn tra cứu quá nhiều lần, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
+  await addHit("rqstatus:" + ip);
   let b = {}; try { b = await request.json(); } catch { b = {}; }
   const code = String(b.code || "").trim().toUpperCase(), email = String(b.email || "").trim().toLowerCase();
   if (!/^RQ-[0-9A-F]{8}$/.test(code) || !EMAIL_RE.test(email)) return NextResponse.json({ error: "Nhập đúng mã yêu cầu (dạng RQ-XXXXXXXX) và email đã dùng khi gửi." }, { status: 400, headers: noStore });

@@ -60,8 +60,8 @@ async function titleCache() {
 // Round 645 — as the declarer types title + performer: is that song already declared (same title + performer ignoring accents, case, symbols, look-alike letters)?
 // Returns only a MASKED email and a signed claim; the product match lets the declaration attach to the app's release automatically.
 async function checkDup(request, ip, sp) {
-  if (countHits("rd-chk:" + ip) >= 40) return NextResponse.json({ error: "Quá nhiều lượt kiểm tra. Thử lại sau ít phút." }, { status: 429, headers: noStore });
-  addHit("rd-chk:" + ip);
+  if (await countHits("rd-chk:" + ip) >= 40) return NextResponse.json({ error: "Quá nhiều lượt kiểm tra. Thử lại sau ít phút." }, { status: 429, headers: noStore });
+  await addHit("rd-chk:" + ip);
   const tk = textKey(String(sp.get("title") || "").slice(0, 200)), ak = artistKeyOf(String(sp.get("artist") || "").slice(0, 200));
   const out = { declared: false, masked: null, claim: null, release: null };
   if (tk.length < 2) return NextResponse.json(out, { headers: noStore });
@@ -83,8 +83,8 @@ export async function GET(request) {
   if (new URL(request.url).searchParams.get("check") != null) return checkDup(request, ip, new URL(request.url).searchParams);   // Round 645
   const q = new URL(request.url).searchParams.get("q");
   if (q != null) {
-    if (countHits("rd-search:" + ip) >= 60) return NextResponse.json({ error: "Quá nhiều lượt tìm. Thử lại sau ít phút." }, { status: 429, headers: noStore });
-    addHit("rd-search:" + ip);
+    if (await countHits("rd-search:" + ip) >= 60) return NextResponse.json({ error: "Quá nhiều lượt tìm. Thử lại sau ít phút." }, { status: 429, headers: noStore });
+    await addHit("rd-search:" + ip);
     if (q === "_warm") { await titleCache(); return NextResponse.json({ results: [] }, { headers: noStore }); }   // page-load warm-up: first real search is instant
     const needle = norm(q.trim().slice(0, 60));
     if (needle.length < 3) return NextResponse.json({ results: [] }, { headers: noStore });
@@ -92,8 +92,8 @@ export async function GET(request) {
     // only title / artist / composer are returned; the token links the submit to that product (AR still confirms)
     return NextResponse.json({ results: hits.map((r) => ({ title: r.title, performer: r.artist, composer: r.composer, token: makeRightsToken(r.id) })) }, { headers: noStore });
   }
-  if (countHits("rd-get:" + ip) >= 60) return NextResponse.json({ error: "Quá nhiều lượt truy cập. Thử lại sau ít phút." }, { status: 429, headers: noStore });
-  addHit("rd-get:" + ip);
+  if (await countHits("rd-get:" + ip) >= 60) return NextResponse.json({ error: "Quá nhiều lượt truy cập. Thử lại sau ít phút." }, { status: 429, headers: noStore });
+  await addHit("rd-get:" + ip);
   const pre = new URL(request.url).searchParams.get("prefill");
   if (pre != null) {   // Round 800 — AR's resend link: the form opens with what this declaration already says (signed + expiring link, made only on the admin side)
     const c = unsign(pre, "prefill");
@@ -147,8 +147,8 @@ async function dupStep(request, body, ip) {
   // Round 806 — "xem lại bản đã khai báo": shown on screen (read-only, greyed) instead of emailed. Only the declaration itself — never the contact email,
   // right-holder, signer or proof — so a person who merely typed the same title + artist does not get private details.
   if (body.action === "view") {
-    if (countHits("rd-view-ip:" + ip) >= 20) return fail("Đã xem quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
-    addHit("rd-view-ip:" + ip);
+    if (await countHits("rd-view-ip:" + ip) >= 20) return fail("Đã xem quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
+    await addHit("rd-view-ip:" + ip);
     await log("view_shown");
     return ok({ view: { song_title: row.song_title || "", composer: row.composer || "", performer: row.performer || "", producer: row.producer || "", mixer: row.mixer || "", owned: row.owned || {}, licensed: row.licensed || {}, licensed_until: row.licensed_until || {}, platforms: row.platforms || "", platforms_note: row.platforms_note || "", term: row.term || "", term_note: row.term_note || "", status: row.status, created_at: row.created_at } });
   }
@@ -161,8 +161,8 @@ async function dupStep(request, body, ip) {
 
   if (body.action === "copy") {
     if (!to) return fail("Khai báo cũ không có email gốc để gửi bản sao. Hãy chọn xoá khai báo cũ và nhập email đã được VIEENT cho phép.", 400);
-    if (countHits("rd-copy:" + row.id) >= 3 || countHits("rd-copy-ip:" + ip) >= 6) return fail("Đã gửi quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
-    addHit("rd-copy:" + row.id); addHit("rd-copy-ip:" + ip);
+    if (await countHits("rd-copy:" + row.id) >= 3 || await countHits("rd-copy-ip:" + ip) >= 6) return fail("Đã gửi quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
+    await addHit("rd-copy:" + row.id); await addHit("rd-copy-ip:" + ip);
     try { await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to, subject: `VIEENT — Bản sao khai báo bản quyền: ${row.song_title}`.slice(0, 150), html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người vừa yêu cầu xem lại khai báo bản quyền đã gửi bằng email này:</p>${rightsText(row)}<p style="font-size:12px;color:#666">Nếu không phải bạn yêu cầu, bạn có thể bỏ qua email này.</p></div>` }); }
     catch (e) { console.error("[rights-declaration] copy mail failed:", e.message); return fail("Không gửi được email. Vui lòng thử lại.", 502); }
     await log("copy_sent", { detail: { to: maskEmail(to) } });
@@ -172,12 +172,12 @@ async function dupStep(request, body, ip) {
   if (reason.length < 5) return fail("Vui lòng nhập lý do xoá khai báo cũ (ít nhất 5 ký tự).", 400);
 
   if (body.action === "old_code") {
-    if (countHits("rd-old:" + row.id + ip) >= 5) return fail("Nhập sai quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
+    if (await countHits("rd-old:" + row.id + ip) >= 5) return fail("Nhập sai quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     const typed = String(body.typed_email || "").trim().toLowerCase();
     const staff = allowed.includes(typed) ? null : await staffByEmail(typed);
-    if (!allowed.includes(typed) && !staff) { addHit("rd-old:" + row.id + ip); await log("old_email_mismatch", { reason, detail: { typed: maskEmail(typed) } }); return fail("Email không khớp với email đã dùng để khai báo.", 400); }
-    if (countHits("rd-oldotp:" + row.id) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
-    addHit("rd-oldotp:" + row.id);
+    if (!allowed.includes(typed) && !staff) { await addHit("rd-old:" + row.id + ip); await log("old_email_mismatch", { reason, detail: { typed: maskEmail(typed) } }); return fail("Email không khớp với email đã dùng để khai báo.", 400); }
+    if (await countHits("rd-oldotp:" + row.id) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
+    await addHit("rd-oldotp:" + row.id);
     const { challenge, code } = newChallenge(`${key}:${typed}`);   // the code is bound to the typed email
     try { await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to: typed, subject: `VIEENT — Mã xác nhận xoá khai báo bản quyền: ${code}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người yêu cầu xoá khai báo bản quyền ca khúc <b>${esc(row.song_title)}</b> để khai báo lại. Mã xác nhận:</p><p style="font-size:30px;font-weight:800;letter-spacing:6px">${code}</p><p>Lý do được ghi: ${esc(reason)}</p><p>Mã có hiệu lực 10 phút. Nếu không phải bạn, hãy bỏ qua email này — khai báo cũ vẫn được giữ.</p></div>` }); }
     catch (e) { console.error("[rights-declaration] old code mail failed:", e.message); return fail("Không gửi được email mã xác nhận. Vui lòng thử lại.", 502); }
@@ -205,10 +205,10 @@ async function otpStep(request, body, ip) {
   if (body.consent !== true) return fail("Vui lòng tích đồng ý cho VIEENT ghi nhận thông tin xác minh.", 400);
   const email = d.contact_email.toLowerCase();
   if (body.action === "send_code") {
-    if (countHits("rd-otp:" + ip) >= 5 || countHits("rd-otp-e:" + email) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
+    if (await countHits("rd-otp:" + ip) >= 5 || await countHits("rd-otp-e:" + email) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     const mail = rightsMailer();
     if (!mail) return fail("Hệ thống email chưa được cấu hình. Vui lòng báo VIEENT.", 503);
-    addHit("rd-otp:" + ip); addHit("rd-otp-e:" + email);
+    await addHit("rd-otp:" + ip); await addHit("rd-otp-e:" + email);
     const { challenge, code } = newChallenge(email);
     try {
       await mail.transport.sendMail({
@@ -220,7 +220,7 @@ async function otpStep(request, body, ip) {
   }
   // Round 720 — "attest": no email code any more. Same signed evidence record, flagged unverified (the email was typed, not proven).
   const attest = body.action === "attest";
-  if (attest) { if (countHits("rd-att:" + ip) >= 30) return fail("Quá nhiều lượt gửi. Vui lòng thử lại sau ít phút.", 429); addHit("rd-att:" + ip); }
+  if (attest) { if (await countHits("rd-att:" + ip) >= 30) return fail("Quá nhiều lượt gửi. Vui lòng thử lại sau ít phút.", 429); await addHit("rd-att:" + ip); }
   else {
   const c = readChallenge(body.challenge);
   if (!c) return fail("Mã đã hết hạn. Vui lòng bấm gửi lại mã.", 400);
@@ -252,7 +252,7 @@ async function otpStep(request, body, ip) {
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("rd-post:" + ip) >= 8 || countHits("rd-post:all") >= 300) return NextResponse.json({ error: "Quá nhiều lượt gửi. Vui lòng thử lại sau 10 phút." }, { status: 429, headers: noStore });
+  if (await countHits("rd-post:" + ip) >= 8 || await countHits("rd-post:all") >= 300) return NextResponse.json({ error: "Quá nhiều lượt gửi. Vui lòng thử lại sau 10 phút." }, { status: 429, headers: noStore });
   let body = {};
   try { body = await request.json(); } catch (e) { return NextResponse.json({ error: "Dữ liệu không hợp lệ." }, { status: 400, headers: noStore }); }
   if (body.website) return NextResponse.json({ ok: true, fake: true }, { headers: noStore });   // honeypot
@@ -281,7 +281,7 @@ export async function POST(request) {
   // Round 639: the submit must carry the signed evidence record from the email-code step, for exactly this form content + email
   const au = unsign(body.auditToken, "audit");
   if (!au || au.x < Date.now() || au.form_hash !== formHash(d) || au.email !== d.contact_email.toLowerCase()) return fail("Chưa xác minh email, hoặc nội dung đã thay đổi sau khi xác minh. Vui lòng bấm gửi lại để nhận mã mới.", 400);
-  addHit("rd-post:" + ip); addHit("rd-post:all");
+  await addHit("rd-post:" + ip); await addHit("rd-post:all");
 
   // Round 645 — same song (title + performer ignoring accents / case / symbols / look-alike letters)
   const tk = textKey(d.song_title), ak = artistKeyOf(d.performer), song_key = `${tk}|${ak}`;

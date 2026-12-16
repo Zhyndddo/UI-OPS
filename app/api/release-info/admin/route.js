@@ -55,6 +55,16 @@ export async function GET(request) {
   return NextResponse.json({ rows }, { headers: noStore });
 }
 
+// Round 836 — per-track credits / lyrics / preview time from the form (only the non-empty ones)
+const trackExtra = (t) => {
+  const o = {};
+  for (const k of ["composer", "lyricist", "producer", "mixer"]) { const v = String(t[k] || "").trim(); if (v) o[k] = v.slice(0, 200); }
+  const ly = String(t.lyrics || "").trim(); if (ly) o.lyrics = ly.slice(0, 20000);
+  const pt = String(t.preview_time || "").trim(); if (pt) o.preview_time = pt.slice(0, 40);
+  return o;
+};
+const EXTRA_KEYS = ["composer", "lyricist", "producer", "mixer", "lyrics", "preview_time"];
+
 export async function POST(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const me = await caller(request);
@@ -78,6 +88,10 @@ export async function POST(request) {
   let relRes = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, credit_producer, credit_mixer, credit_lyricist, canva_status, label, single_album_ep").eq("id", row.release_id).maybeSingle();   // Round 803 (+ Round 808: canva_status = MV type): credit_lyricist (falls back when the SQL has not run)
   if (relRes.error) relRes = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, credit_producer, credit_mixer, label, single_album_ep").eq("id", row.release_id).maybeSingle();
   const rel = relRes.data;
+  if (rel) {   // Round 836 — optional columns (sql/pending/add-round836-lyrics-preview-columns.sql); missing = skipped
+    const ex = await supabaseAdmin.from("releases").select("lyrics_text, preview_time").eq("id", rel.id).maybeSingle();
+    if (!ex.error && ex.data) { rel.lyrics_text = ex.data.lyrics_text; rel.preview_time = ex.data.preview_time; rel._hasLy = true; }
+  }
   const empty = (v) => v == null || String(v).trim() === "";
   const upd = {}; const filled = []; const items = [];   // items: { key, label, form, current, fill }
   const note = [];
@@ -97,6 +111,11 @@ export async function POST(request) {
     await want("credit_producer", "Producer", a.producer, rel.credit_producer);   // Round 783 — were never copied to the product page
     await want("credit_mixer", "Mixer", a.mixer, rel.credit_mixer);
     if ("credit_lyricist" in rel) await want("credit_lyricist", "Lyricist (lời)", a.lyricist, rel.credit_lyricist);   // Round 803
+    if (rel._hasLy) {   // Round 836
+      await want("preview_time", "Preview time (TikTok)", a.preview_time, rel.preview_time);
+      const lyTxt = String(a.lyrics || "").trim();
+      if (lyTxt && !(a.tracks || []).length) await want("lyrics_text", "Lyrics", lyTxt.slice(0, 20000), rel.lyrics_text);
+    }
     if ("canva_status" in rel) await want("canva_status", "Loại MV (MV type)", a.mv_type, rel.canva_status);   // Round 808 — the product page / Pre-release picker field
   }
   // Round 709 — EP / Album: the tracklist the artist typed goes into the product's tracks (release_tracks). Never overwrites: no tracks yet -> add them;
@@ -106,10 +125,11 @@ export async function POST(request) {
   if (rel && (a.release_type === "EP" || a.release_type === "Album") && formTracks.length) {
     if (!rel.single_album_ep || rel.single_album_ep === "Single") note.push(`tracklist not copied (product is set as ${rel.single_album_ep || "empty"}, form says ${a.release_type})`);
     else {
-      const { data: have, error: terr } = await supabaseAdmin.from("release_tracks").select("id, track_name, main_artist, feature_artist, sort_order").eq("release_id", rel.id).order("sort_order");
+      let { data: have, error: terr } = await supabaseAdmin.from("release_tracks").select("id, track_name, main_artist, feature_artist, sort_order, " + EXTRA_KEYS.join(", ")).eq("release_id", rel.id).order("sort_order");
+      if (terr) ({ data: have, error: terr } = await supabaseAdmin.from("release_tracks").select("id, track_name, main_artist, feature_artist, sort_order").eq("release_id", rel.id).order("sort_order"));
       if (terr) note.push("tracks not written: " + terr.message);
       else if (!have || !have.length) {
-        const rows = formTracks.slice(0, 40).map((t, i) => ({ release_id: rel.id, sort_order: i + 1, track_name: String(t.title).trim().slice(0, 200), main_artist: String(t.performer || "").trim() || null, feature_artist: String(t.featuring || "").trim() || null }));
+        const rows = formTracks.slice(0, 40).map((t, i) => ({ release_id: rel.id, sort_order: i + 1, track_name: String(t.title).trim().slice(0, 200), main_artist: String(t.performer || "").trim() || null, feature_artist: String(t.featuring || "").trim() || null, ...trackExtra(t) }));
         trackPlan = { mode: "insert", rows };
         items.push({ key: "tracks", label: `Tracklist (${a.release_type})`, form: rows.map((r, i) => `${i + 1}. ${r.track_name}`).join(" · "), current: "", fill: true });
       } else {
@@ -121,10 +141,12 @@ export async function POST(request) {
           const u = {};
           if (empty(m.main_artist) && String(t.performer || "").trim()) u.main_artist = String(t.performer).trim();
           if (empty(m.feature_artist) && String(t.featuring || "").trim()) u.feature_artist = String(t.featuring).trim();
+          const ex = trackExtra(t);
+          for (const k of EXTRA_KEYS) if (k in m && empty(m[k]) && ex[k]) u[k] = ex[k];
           if (Object.keys(u).length) fills.push({ id: m.id, name: m.track_name, u });
         }
         trackPlan = { mode: "fill", fills, miss };
-        fills.forEach((f) => items.push({ key: "track:" + f.id, label: `Track “${f.name}”`, form: Object.entries(f.u).map(([k, v]) => `${k === "main_artist" ? "main" : "feature"}: ${v}`).join(" · "), current: "", fill: true }));
+        fills.forEach((f) => items.push({ key: "track:" + f.id, label: `Track “${f.name}”`, form: Object.entries(f.u).map(([k, v]) => `${k === "main_artist" ? "main" : k === "feature_artist" ? "feature" : k}: ${String(v).slice(0, 60)}`).join(" · "), current: "", fill: true }));
         if (miss) note.push(`${miss} track name(s) not found on the product, left alone`);
       }
     }
@@ -135,7 +157,8 @@ export async function POST(request) {
     if (error) return bad("Không ghi được vào sản phẩm: " + error.message, 500);
   }
   if (trackPlan?.mode === "insert") {
-    const { error: ierr } = await supabaseAdmin.from("release_tracks").insert(trackPlan.rows);
+    let { error: ierr } = await supabaseAdmin.from("release_tracks").insert(trackPlan.rows);
+    if (ierr) { const plain = trackPlan.rows.map((r) => { const c = { ...r }; EXTRA_KEYS.forEach((k) => delete c[k]); return c; }); ({ error: ierr } = await supabaseAdmin.from("release_tracks").insert(plain)); }
     if (ierr) note.push("tracks not written: " + ierr.message); else filled.push(`${trackPlan.rows.length} tracks`);
   } else if (trackPlan?.mode === "fill") {
     let n = 0;

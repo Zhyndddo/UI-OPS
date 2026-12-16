@@ -12,8 +12,8 @@ const noStore = { "Cache-Control": "no-store" };
 export async function GET(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("pscat:" + ip) >= 120) return NextResponse.json({ error: "Quá nhiều lượt truy cập. Thử lại sau ít phút." }, { status: 429, headers: noStore });
-  addHit("pscat:" + ip);
+  if (await countHits("pscat:" + ip) >= 120) return NextResponse.json({ error: "Quá nhiều lượt truy cập. Thử lại sau ít phút." }, { status: 429, headers: noStore });
+  await addHit("pscat:" + ip);
   const sp = new URL(request.url).searchParams;
   const names = await matchLabelNames(supabaseAdmin, sp.get("label") || "");
   if (!names.length) return NextResponse.json({ matched: false, items: [] }, { headers: noStore });

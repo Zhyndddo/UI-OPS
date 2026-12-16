@@ -30,14 +30,14 @@ function safeName(name) {
 export async function POST(request) {
   const ip = clientIp(request);
   // public + no product yet, so the limits are tighter than the per-product upload route
-  if (countHits("ri-inbox:" + ip) >= 25 || countHits("ri-inbox:all") >= 600) return bad("Quá nhiều lượt tải lên. Thử lại sau ít phút.", 429);
+  if (await countHits("ri-inbox:" + ip) >= 25 || await countHits("ri-inbox:all") >= 600) return bad("Quá nhiều lượt tải lên. Thử lại sau ít phút.", 429);
   let b = null; try { b = await request.json(); } catch { /* below */ }
   const key = String(b?.inboxKey || "");
   if (!/^[a-f0-9]{16,40}$/.test(key)) return bad("Phiên tải lên không hợp lệ. Vui lòng tải lại trang.");
   const sub = subFor(String(b?.field || ""));
   if (!sub) return bad("Ô tải lên không hợp lệ.");
   if (b.action === "init") {
-    addHit("ri-inbox:" + ip); addHit("ri-inbox:all");
+    await addHit("ri-inbox:" + ip); await addHit("ri-inbox:all");
     const size = Number(b.size);
     if (!Number.isFinite(size) || size <= 0) return bad("File rỗng.");
     if (size > MAX_BYTES) return bad(`File quá lớn (tối đa ${MAX_BYTES / 1048576} MB). Với file lớn hơn, hãy dán link.`, 413);

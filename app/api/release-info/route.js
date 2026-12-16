@@ -52,8 +52,8 @@ async function productPrefill(id) {
 export async function GET(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const ip = clientIp(request);
-  if (countHits("ri-get:" + ip) >= 60) return bad("Quá nhiều lượt truy cập. Thử lại sau ít phút.", 429);
-  addHit("ri-get:" + ip);
+  if (await countHits("ri-get:" + ip) >= 60) return bad("Quá nhiều lượt truy cập. Thử lại sau ít phút.", 429);
+  await addHit("ri-get:" + ip);
   const lq = new URL(request.url).searchParams.get("labels");   // Round 703: label name suggestions for the first page of the form (names only, 2+ letters)
   if (lq != null) {
     const q = String(lq).trim().replace(/^HĐ\s*-\s*/i, "").replace(/[%_\\]/g, "").slice(0, 40);
@@ -77,8 +77,8 @@ export async function GET(request) {
 export async function POST(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const ip = clientIp(request);
-  if (countHits("ri-post:" + ip) >= 20) return bad("Quá nhiều lần gửi. Thử lại sau ít phút.", 429);
-  addHit("ri-post:" + ip);
+  if (await countHits("ri-post:" + ip) >= 20) return bad("Quá nhiều lần gửi. Thử lại sau ít phút.", 429);
+  await addHit("ri-post:" + ip);
   let b = null; try { b = await request.json(); } catch { /* below */ }
   const id = readRightsToken(b?.token);
   if (!id || !(await loadRelease(id))) return bad("Link không hợp lệ.", 404);

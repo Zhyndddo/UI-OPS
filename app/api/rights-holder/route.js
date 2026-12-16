@@ -29,8 +29,8 @@ async function load(t) {
 export async function GET(request) {
   if (!supabaseAdmin) return fail("Server not configured.", 500);
   const ip = clientIp(request);
-  if (countHits("rh-get:" + ip) >= 60) return fail("Quá nhiều lượt truy cập. Thử lại sau ít phút.", 429);
-  addHit("rh-get:" + ip);
+  if (await countHits("rh-get:" + ip) >= 60) return fail("Quá nhiều lượt truy cập. Thử lại sau ít phút.", 429);
+  await addHit("rh-get:" + ip);
   const row = await load(new URL(request.url).searchParams.get("t"));
   if (!row) return fail("Liên kết không hợp lệ hoặc đã hết hạn. Vui lòng nhờ người khai báo / VIEENT gửi lại.", 404);
   return NextResponse.json({
@@ -46,8 +46,8 @@ export async function GET(request) {
 export async function POST(request) {
   if (!supabaseAdmin) return fail("Server not configured.", 500);
   const ip = clientIp(request);
-  if (countHits("rh-post:" + ip) >= 30) return fail("Quá nhiều lượt gửi. Vui lòng thử lại sau 10 phút.", 429);
-  addHit("rh-post:" + ip);
+  if (await countHits("rh-post:" + ip) >= 30) return fail("Quá nhiều lượt gửi. Vui lòng thử lại sau 10 phút.", 429);
+  await addHit("rh-post:" + ip);
   let body = {};
   try { body = await request.json(); } catch (e) { return fail("Dữ liệu không hợp lệ.", 400); }
   const row = await load(body.t);
@@ -63,10 +63,10 @@ export async function POST(request) {
   if (body.consent !== true) return fail("Vui lòng tích đồng ý cho VIEENT ghi nhận thông tin xác minh.", 400);
 
   if (body.action === "send_code") {
-    if (countHits("rh-otp:" + ip) >= 5 || countHits("rh-otp-e:" + email) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
+    if (await countHits("rh-otp:" + ip) >= 5 || await countHits("rh-otp-e:" + email) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     const mail = rightsMailer();
     if (!mail) return fail("Hệ thống email chưa được cấu hình. Vui lòng báo VIEENT.", 503);
-    addHit("rh-otp:" + ip); addHit("rh-otp-e:" + email);
+    await addHit("rh-otp:" + ip); await addHit("rh-otp-e:" + email);
     const { challenge, code } = newChallenge(key);
     try {
       await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to: row.holder_email, subject: `VIEENT — Mã xác nhận quyền ca khúc: ${code}`,

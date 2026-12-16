@@ -29,6 +29,7 @@ import { commandAllowedHere, chatContext } from "../../../lib/tgPermissions";
 import { noRightsRows, noRightsHtml } from "../../../lib/tgNoRights";   // Round 751
 import { wantsUploadAsk, buildUploadAsk, handleUploadAsk, hasCandidates, askAllowedHere } from "../../../lib/tgUploadAsk";
 import { startNew, buildCreateAsk, handleCreateCb } from "../../../lib/tgCreateRelease";   // Round 710
+import { startTicket, handleTicketNewCb } from "../../../lib/tgTicket";   // Round 838
 import { captureIntake, handleDecision, loadIntakes, renderIntakeBlock, cardButtons, renderCard, intakeCardsOn } from "../../../lib/tgIntake";
 import { vnDayStart, vnDateLabel, loadMessages, analyse, aiSummary, renderRecapTelegram } from "../../../lib/tgRecap";
 
@@ -93,7 +94,7 @@ export async function POST(request) {
     const cb = update.callback_query, tg = (method, body) => fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     try {
       const data = String(cb.data || "");   // Round 625 # song tag buttons (tp:/tx:), Round 630 reminder buttons (rm:)
-      const res = !supabaseAdmin ? { answer: "Chưa cấu hình." } : data.startsWith("pg:") ? await handlePageCb(supabaseAdmin, token, cb) : data.startsWith("rc:") ? await handleRecapCb(supabaseAdmin, token, cb) : data.startsWith("pc:") ? await handleChecklistCb(supabaseAdmin, cb) : /^(ak|fb|ck):/.test(data) ? await handleAskCb(supabaseAdmin, cb, linkedProfile) : /^t[px]:/.test(data) ? await handleTagPick(supabaseAdmin, cb, linkedProfile) : data.startsWith("rm:") ? await handleReminder(supabaseAdmin, cb, linkedProfile) : data.startsWith("ua:") ? await handleUploadAsk(supabaseAdmin, cb, linkedProfile) : data.startsWith("cr:") ? await handleCreateCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tk:") ? await handleTicketCb(supabaseAdmin, cb, linkedProfile) : /^w[tx]:/.test(data) ? await handleWatchCb(supabaseAdmin, cb, linkedProfile) : await handleDecision(supabaseAdmin, cb, linkedProfile);
+      const res = !supabaseAdmin ? { answer: "Chưa cấu hình." } : data.startsWith("pg:") ? await handlePageCb(supabaseAdmin, token, cb) : data.startsWith("rc:") ? await handleRecapCb(supabaseAdmin, token, cb) : data.startsWith("pc:") ? await handleChecklistCb(supabaseAdmin, cb) : /^(ak|fb|ck):/.test(data) ? await handleAskCb(supabaseAdmin, cb, linkedProfile) : /^t[px]:/.test(data) ? await handleTagPick(supabaseAdmin, cb, linkedProfile) : data.startsWith("rm:") ? await handleReminder(supabaseAdmin, cb, linkedProfile) : data.startsWith("ua:") ? await handleUploadAsk(supabaseAdmin, cb, linkedProfile) : data.startsWith("cr:") ? await handleCreateCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tk:") ? await handleTicketCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tn:") ? await handleTicketNewCb(supabaseAdmin, cb, linkedProfile) : /^w[tx]:/.test(data) ? await handleWatchCb(supabaseAdmin, cb, linkedProfile) : await handleDecision(supabaseAdmin, cb, linkedProfile);
       await tg("answerCallbackQuery", { callback_query_id: cb.id, text: res.answer });
       if (res.clearButtons && cb.message) await tg("editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
       if (res.markup && cb.message) await tg("editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: res.markup });
@@ -282,6 +283,10 @@ export async function POST(request) {
     }
     if (cmd === "link") {   // Round 644 — answer under the replied message with #tags / song names turned into links
       try { const r = await runLink(supabaseAdmin, m, text.slice(cmdMatch[0].length).trim()); await reply(token, r.target || m, r.html, true); } catch (e) { console.error("[friday /link]", e.message); await reply(token, m, "Mình gặp lỗi khi gắn link, bạn thử lại sau ít phút nhé.", false); }
+      return NextResponse.json({ ok: true });
+    }
+    if (cmd === "ticket" && !isExtra) {   // Round 838 — /ticket claim|conflict <bài> <link> - ghi chú -> a card; a linked person presses ✅ to create
+      try { const c = await startTicket(supabaseAdmin, m, text.slice(cmdMatch[0].length).trim()); await reply(token, m, c.text, true, c.markup || undefined); } catch (e) { console.error("[friday /ticket]", e.message); await reply(token, m, "Mình gặp lỗi khi ghi nhận yêu cầu, bạn thử lại sau nhé."); }
       return NextResponse.json({ ok: true });
     }
     if (cmd === "new") {   // Round 710 — /new TITLE - ARTIST - 25/12 19h - LABEL -> a card; AR / admin press ✅ to create

@@ -14,13 +14,19 @@ const noStore = { "Cache-Control": "no-store" };
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("rqform:" + ip) >= 8) return NextResponse.json({ error: "Bạn gửi quá nhiều lần, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
+  if (await countHits("rqform:" + ip) >= 8) return NextResponse.json({ error: "Bạn gửi quá nhiều lần, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
   let body = {};
   try { body = await request.json(); } catch (e) { body = {}; }
   const c = cleanRequestForm(body.form);
   if (!c.ok) return NextResponse.json({ error: c.error }, { status: 400, headers: noStore });
   const d = c.data;
-  addHit("rqform:" + ip);
+  await addHit("rqform:" + ip);
+  // Round 838 — the in-memory counter above resets on every serverless instance, and the form e-mails a confirmation to whatever address is typed:
+  // also cap by address in the database (5 per hour) so the form cannot be used to flood someone's inbox.
+  try {
+    const { count: recent } = await supabaseAdmin.from("request_submissions").select("id", { count: "exact", head: true }).eq("contact_email", d.contact_email).gte("created_at", new Date(Date.now() - 3600000).toISOString());
+    if ((recent || 0) >= 5) return NextResponse.json({ error: "Email này đã gửi quá nhiều yêu cầu trong 1 giờ, hãy thử lại sau." }, { status: 429, headers: noStore });
+  } catch (e) { /* never block the form on this check */ }
   // Round 832 — the id is made here so the tracking code can be stored with the row (the public status page looks a request up by code + email).
   // If the `code` column does not exist yet (SQL not run) the insert is retried without it: the form must never break.
   const id = randomUUID(), row = { id, kind: d.kind, sender_name: d.sender_name, sender_role: d.sender_role, contact_email: d.contact_email, label: d.label, payload: d };

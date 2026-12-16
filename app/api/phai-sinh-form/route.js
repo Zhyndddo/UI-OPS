@@ -19,7 +19,7 @@ const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("psform:" + ip) >= 6) return NextResponse.json({ error: "Bạn gửi quá nhiều lần, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
+  if (await countHits("psform:" + ip) >= 6) return NextResponse.json({ error: "Bạn gửi quá nhiều lần, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
   let body = {};
   try { body = await request.json(); } catch (e) { body = {}; }
   const ci = cleanPhaiSinhForm(body.form);
@@ -33,7 +33,7 @@ export async function POST(request) {
     if (!rel) return NextResponse.json({ error: "Không tìm thấy sản phẩm gốc." }, { status: 400, headers: noStore });
     d.original_title = rel.title || d.original_title; d.original_artist = rel.main_artist || d.original_artist; d.original_did = rel.did || d.original_did; d.release_id = rid;
   }
-  addHit("psform:" + ip);
+  await addHit("psform:" + ip);
   const dups = await findPhaiSinhDuplicates(supabaseAdmin, d, null);   // Round 754 — only warns AR, never blocks the sender
   let labelMatch = false;
   try { labelMatch = (await matchLabelNames(supabaseAdmin, d.label)).length > 0; } catch (e) { /* informational only */ }

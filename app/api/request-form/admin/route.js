@@ -66,9 +66,13 @@ export async function POST(request) {
     if ((hits || []).length === 1) did = hits[0].did || "";
   }
   const data = buildRequestTicketData(sub, who, code, did);
+  // Round 838 — claim the request first (status new/rejected -> ticket) so two people pressing "Tạo ticket" at the same moment cannot make two tickets
+  const { data: claimed } = await supabaseAdmin.from("request_submissions").update({ status: "ticket", handled_by: me.name || me.email, handled_at: now }).eq("id", id).neq("status", "ticket").select("id");
+  if (!claimed?.length) return NextResponse.json({ error: "Yêu cầu này vừa được người khác tạo ticket rồi." }, { status: 409, headers: noStore });
+  const undoClaim = () => supabaseAdmin.from("request_submissions").update({ status: sub.status, handled_by: sub.handled_by || null, handled_at: sub.handled_at || null }).eq("id", id);
   const { data: created, error } = await supabaseAdmin.from("tickets").insert({ tab_id: tab.id, data, status: tab.default_status, status_log: { [tab.default_status]: now }, requester_segment: null, requester_name: `${p.sender_name} (form công khai)`, requester_profile_id: null, pic_profile_id: me.id, pic_profile_ids: [me.id] }).select("id").single();
-  if (error || !created) return NextResponse.json({ error: `Không tạo được ticket: ${error?.message || "unknown"}` }, { status: 500, headers: noStore });
-  await supabaseAdmin.from("request_submissions").update({ status: "ticket", ticket_id: created.id, handled_by: me.name || me.email, handled_at: now }).eq("id", id);
+  if (error || !created) { await undoClaim().then(() => {}, () => {}); return NextResponse.json({ error: `Không tạo được ticket: ${error?.message || "unknown"}` }, { status: 500, headers: noStore }); }
+  await supabaseAdmin.from("request_submissions").update({ ticket_id: created.id }).eq("id", id);
   // Round 832 — tell the sender their request was taken (status page link); a mail failure never blocks the ticket
   let emailed = false; const mm = rightsMailer();
   if (mm && sub.contact_email) {

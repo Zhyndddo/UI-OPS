@@ -33,8 +33,8 @@ function safeName(name) {
 export async function POST(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const ip = clientIp(request);
-  if (countHits("ri-up:" + ip) >= 60) return bad("Quá nhiều lượt tải lên. Thử lại sau ít phút.", 429);
-  addHit("ri-up:" + ip);
+  if (await countHits("ri-up:" + ip) >= 60) return bad("Quá nhiều lượt tải lên. Thử lại sau ít phút.", 429);
+  await addHit("ri-up:" + ip);
   let b = null; try { b = await request.json(); } catch { /* below */ }
   const id = readRightsToken(b?.token);
   if (!id) return bad("Link không hợp lệ.", 404);

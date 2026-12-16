@@ -15,10 +15,10 @@ export async function POST(request) {
   const expected = clean(process.env.EVENT_DOOR_CODE);
   if (!expected) return NextResponse.json({ error: "Check-in chưa được mở." }, { status: 503, headers: noStore });
   const ip = clientIp(request);
-  if (countHits("door-bad:" + ip) >= 8) return NextResponse.json({ error: "Nhập sai mã quá nhiều lần. Thử lại sau 10 phút." }, { status: 429, headers: noStore });
+  if (await countHits("door-bad:" + ip) >= 8) return NextResponse.json({ error: "Nhập sai mã quá nhiều lần. Thử lại sau 10 phút." }, { status: 429, headers: noStore });
   let given = "";
   try { given = clean(decodeURIComponent(request.headers.get("x-door-code") || "")); } catch (e) { given = ""; }
-  if (!given || !same(given, expected)) { addHit("door-bad:" + ip); return NextResponse.json({ error: "Mã cửa không đúng." }, { status: 401, headers: noStore });  }
+  if (!given || !same(given, expected)) { await addHit("door-bad:" + ip); return NextResponse.json({ error: "Mã cửa không đúng." }, { status: 401, headers: noStore });  }
 
   let body = {};
   try { body = await request.json(); } catch (e) { body = {}; }
@@ -26,12 +26,12 @@ export async function POST(request) {
   if (mode === "check") return NextResponse.json({ ok: true }, { headers: noStore });   // just verifies the door code
   const token = String(body.token || "").trim();
   if (mode === "scan" && !TOKEN_RE.test(token)) return NextResponse.json({ ok: true, status: "invalid" }, { headers: noStore });
-  if (mode === "scan" && countHits("door:" + ip) >= 300) return NextResponse.json({ error: "Quá nhiều lượt quét, thử lại sau ít phút." }, { status: 429, headers: noStore });
+  if (mode === "scan" && await countHits("door:" + ip) >= 300) return NextResponse.json({ error: "Quá nhiều lượt quét, thử lại sau ít phút." }, { status: 429, headers: noStore });
 
   const url = clean(process.env.DRIVE_WEBHOOK_URL || process.env.HALLOWEEN_DRIVE_WEBHOOK_URL);
   const secret = clean(process.env.DRIVE_SECRET || process.env.HALLOWEEN_DRIVE_SECRET);
   if (!url || !secret) return NextResponse.json({ error: "Hệ thống chưa được cấu hình." }, { status: 500, headers: noStore });
-  if (mode === "scan") addHit("door:" + ip);
+  if (mode === "scan") await addHit("door:" + ip);
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25000);
