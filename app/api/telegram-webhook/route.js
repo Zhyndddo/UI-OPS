@@ -24,6 +24,7 @@ import { sendPaged, handlePageCb } from "../../../lib/tgPages";
 import { askAndLog, handleAskCb, missesHtml } from "../../../lib/tgAskLog";
 import { cmdRemind, cmdWatch, cmdCover, cmdQuiet, handleWatchCb } from "../../../lib/tgPlanner";
 import { addOwners } from "../../../lib/tgOwners";
+import { handleNudgeCb, markAnswered, setTagNudge } from "../../../lib/tgTagNudge";
 import { linkedProfile, startLink, confirmLink, unlink, myTasksHtml, wantsMyTasks, rememberUsername, pushTagDms, setTagAlerts } from "../../../lib/tgLink";
 import { commandAllowedHere, chatContext } from "../../../lib/tgPermissions";
 import { noRightsRows, noRightsHtml } from "../../../lib/tgNoRights";   // Round 751
@@ -94,7 +95,7 @@ export async function POST(request) {
     const cb = update.callback_query, tg = (method, body) => fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     try {
       const data = String(cb.data || "");   // Round 625 # song tag buttons (tp:/tx:), Round 630 reminder buttons (rm:)
-      const res = !supabaseAdmin ? { answer: "Chưa cấu hình." } : data.startsWith("pg:") ? await handlePageCb(supabaseAdmin, token, cb) : data.startsWith("rc:") ? await handleRecapCb(supabaseAdmin, token, cb) : data.startsWith("pc:") ? await handleChecklistCb(supabaseAdmin, cb) : /^(ak|fb|ck):/.test(data) ? await handleAskCb(supabaseAdmin, cb, linkedProfile) : /^t[px]:/.test(data) ? await handleTagPick(supabaseAdmin, cb, linkedProfile) : data.startsWith("rm:") ? await handleReminder(supabaseAdmin, cb, linkedProfile) : data.startsWith("ua:") ? await handleUploadAsk(supabaseAdmin, cb, linkedProfile) : data.startsWith("cr:") ? await handleCreateCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tk:") ? await handleTicketCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tn:") ? await handleTicketNewCb(supabaseAdmin, cb, linkedProfile) : /^w[tx]:/.test(data) ? await handleWatchCb(supabaseAdmin, cb, linkedProfile) : await handleDecision(supabaseAdmin, cb, linkedProfile);
+      const res = !supabaseAdmin ? { answer: "Chưa cấu hình." } : data.startsWith("pg:") ? await handlePageCb(supabaseAdmin, token, cb) : data.startsWith("rc:") ? await handleRecapCb(supabaseAdmin, token, cb) : data.startsWith("pc:") ? await handleChecklistCb(supabaseAdmin, cb) : /^(ak|fb|ck):/.test(data) ? await handleAskCb(supabaseAdmin, cb, linkedProfile) : /^t[px]:/.test(data) ? await handleTagPick(supabaseAdmin, cb, linkedProfile) : data.startsWith("rm:") ? await handleReminder(supabaseAdmin, cb, linkedProfile) : data.startsWith("mn:") ? await handleNudgeCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("ua:") ? await handleUploadAsk(supabaseAdmin, cb, linkedProfile) : data.startsWith("cr:") ? await handleCreateCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tk:") ? await handleTicketCb(supabaseAdmin, cb, linkedProfile) : data.startsWith("tn:") ? await handleTicketNewCb(supabaseAdmin, cb, linkedProfile) : /^w[tx]:/.test(data) ? await handleWatchCb(supabaseAdmin, cb, linkedProfile) : await handleDecision(supabaseAdmin, cb, linkedProfile);
       await tg("answerCallbackQuery", { callback_query_id: cb.id, text: res.answer });
       if (res.clearButtons && cb.message) await tg("editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
       if (res.markup && cb.message) await tg("editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: res.markup });
@@ -138,6 +139,7 @@ export async function POST(request) {
     } catch (e) { /* never break the bot over logging */ }
   }
 
+  if ((isInternal || isExtra) && supabaseAdmin && m.from?.id && !isCommand) markAnswered(m).catch(() => {});   // Round 840 — writing in the topic = answered the tags there
   if (isInternal && supabaseAdmin && m.from?.id && m.from.username) rememberUsername(m.from.id, m.from.username).catch(() => {});
   if ((isInternal || isExtra) && supabaseAdmin && !isCommand && (text.includes("@") || m.reply_to_message || /ơi/i.test(text) || (m.entities || m.caption_entities || []).some((e) => e.type === "text_mention"))) { try { await pushTagDms(m, text, name); } catch (e) { /* never break the bot over tag DMs */ } }   // Round 651: tagged people get it in their private chat   // Round 650: so "who tagged me" works
 
@@ -218,6 +220,7 @@ export async function POST(request) {
       else if (cmd === "unlink") out = await unlink(m.from.id);
       else if (cmd === "alert" || cmd === "alerts") out = await setAlerts(m.from.id, arg);
       else if (cmd === "tagalert") out = await setTagAlerts(m.from.id, arg);
+      else if (cmd === "tagnhac") out = await setTagNudge(m.from.id, arg);
       else if (cmd === "mytasks") { const lk = await linkedProfile(m.from.id); out = lk ? await myTasksHtml(lk.profile_id) : esc(LINK_ASK); }
       else if (cmd === "recap") {   // Round 740 — recap in the DM: AR group, Ops group or both (membership is checked per group)
         const { which, yesterday } = parseRecapArgs(arg);
