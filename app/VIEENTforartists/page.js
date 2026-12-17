@@ -1,9 +1,9 @@
 "use client";
 // Round 824 — the true PAGE 0 (draft, at /VIEENTforartists): asks label + sender ONCE, then sends the partner to the right flow.
-// Round 847 — two steps: (1) label + sender + "Tiếp tục"; (2) after Tiếp tục a stack of cards flows up, each card = its own page:
+// Round 847/851 — (1) label + sender + "Tiếp tục"; (2) Tiếp tục opens a POPUP where the cards flow up, each card = its own page:
 //   Sản phẩm mới /newproject · Bản phái sinh /newphaisinh · Bản chuyển net & kho nhạc /newphaisinh (batch) · Claim TikTok / Report conflict / Profile nghệ sĩ / Booking VSounder -> /newrequest?kind=…
-// The label + sender are carried (EntryFork setCarry) so no flow asks for them again. A faded (20 %) VIEENT badge + the card names sit behind the page; every card has a "?" tooltip.
-import { useEffect, useRef, useState } from "react";
+// The label + sender are carried (EntryFork setCarry) so no flow asks for them again. Behind the page: a tilted, repeating pattern of the VIEENT badge + the card names at 20 %; every card has a "?" tooltip.
+import { useEffect, useState } from "react";
 import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
 import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
 import { getCarry, setCarry, EMAIL_RE, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
@@ -45,11 +45,10 @@ function Tip({ text }) {
 
 export default function ArtistsPageZero() {
   useLang(true);
-  const [step, setStep] = useState(1);
+  const [open, setOpen] = useState(false);   // the card picker popup
   const [c, setC] = useState({ label: "", sender_name: "", sender_role: "", contact_email: "" });
   const [matched, setMatched] = useState(false);
   const [err, setErr] = useState("");
-  const cardsRef = useRef(null);
   useEffect(() => { const saved = getCarry(); if (saved) setC((o) => ({ ...o, ...saved })); }, []);
   const set = (k, v) => setC((o) => ({ ...o, [k]: v }));
   function problem() {
@@ -62,23 +61,30 @@ export default function ArtistsPageZero() {
   function next() {
     const p = problem();
     if (p) { setErr(p); return; }
-    setErr(""); setCarry(c); setStep(2);
-    setTimeout(() => { try { cardsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* ignore */ } }, 80);
+    setErr(""); setCarry(c); setOpen(true);
   }
+  useEffect(() => {   // popup: Esc closes, page behind does not scroll
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [open]);
   function pick(e) {   // a card = a normal link; check the sender block first and carry it
     const p = problem();
-    if (p) { e.preventDefault(); setErr(p); setStep(1); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ } return; }
+    if (p) { e.preventDefault(); setErr(p); setOpen(false); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ } return; }
     setCarry(c);
   }
   const wrap = { maxWidth: 760, margin: "0 auto", padding: "18px 14px 60px", fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif", color: "#222", position: "relative", zIndex: 1 };
   return (
     <>
       <style>{LIGHT_PAGE_CSS}{`@keyframes vfUp{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion: reduce){.vf-card{animation:none !important}}`}</style>
-      {/* faded watermark: the VIEENT badge + every card name, ~20 % */}
+      {/* faded pattern: a tilted, repeating VIEENT badge + card names, ~20 % */}
       <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: 0, pointerEvents: "none", opacity: 0.2, overflow: "hidden" }}>
-        <img src="/brand/vieent-badge-orange.png" alt="" style={{ position: "absolute", top: "46%", left: "50%", width: "min(74vw, 440px)", transform: "translate(-50%, -60%)" }} />
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: "5%", textAlign: "center", fontWeight: 800, fontSize: "clamp(16px, 3.8vw, 26px)", lineHeight: 1.85, color: OR_DK }}>
-          {CARDS.map(([k, title]) => <div key={k}>{L(title)}</div>)}
+        <div style={{ position: "absolute", left: "-30%", top: "-30%", width: "160%", height: "160%", transform: "rotate(-16deg)", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: 104, alignItems: "center", justifyItems: "center" }}>
+          {Array.from({ length: 330 }, (_, n) => (n + Math.floor(n / 9)) % 2 === 0
+            ? <img key={n} src="/brand/vieent-badge-orange.png" alt="" style={{ width: 62, height: "auto" }} />
+            : <span key={n} style={{ fontWeight: 800, fontSize: 17, color: OR_DK, whiteSpace: "nowrap" }}>{L(CARDS[Math.floor(n / 2) % CARDS.length][1])}</span>)}
         </div>
       </div>
       <div className="rf-shell" style={wrap}>
@@ -97,22 +103,30 @@ export default function ArtistsPageZero() {
           <Field label={L("Email liên hệ *")}><input type="email" style={inp} value={c.contact_email} maxLength={120} onChange={(e) => set("contact_email", e.target.value)} autoComplete="email" /></Field>
         </div>
         {err && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "0 0 12px", fontWeight: 600 }}>{err}</div>}
-        {step === 1 && <button type="button" onClick={next} style={{ width: "100%", padding: "16px", background: OR, color: "#fff", border: "none", borderRadius: 14, fontSize: 18, fontWeight: 800, cursor: "pointer" }}>{L("Tiếp tục")}</button>}
-        {step === 2 && (
-          <div ref={cardsRef} style={{ scrollMarginTop: 12 }}>
-            <h2 style={{ fontSize: 22, margin: "18px 0 4px", color: "#222" }}>{L("Bạn muốn gửi gì?")}</h2>
-            <p style={{ ...hintS, marginTop: 0 }}>{L("Bấm vào một thẻ để mở đúng trang. Bấm dấu ? nếu chưa chắc nên chọn thẻ nào.")}</p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
-              {CARDS.map(([k, title, sub, href, tip], i) => (
-                <div key={k} className="vf-card" style={{ position: "relative", animation: "vfUp .55s cubic-bezier(.2,.8,.2,1) both", animationDelay: `${i * 70}ms` }}>
-                  <a href={href} onClick={pick} title={L(tip)} style={{ display: "block", textDecoration: "none", color: "inherit", padding: "16px 44px 16px 18px", borderRadius: 16, border: "2px solid #ddd", background: "#fff", height: "100%", boxSizing: "border-box" }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: OR }}>{L(title)}</div>
-                    <div style={{ fontSize: 13.5, color: "#555", marginTop: 4, lineHeight: 1.45 }}>{L(sub)}</div>
-                  </a>
-                  <div style={{ position: "absolute", top: 12, right: 12 }}><Tip text={tip} /></div>
-                </div>))}
+        <button type="button" onClick={next} style={{ width: "100%", padding: "16px", background: OR, color: "#fff", border: "none", borderRadius: 14, fontSize: 18, fontWeight: 800, cursor: "pointer" }}>{L("Tiếp tục")}</button>
+        <div style={{ ...hintS, marginTop: 14, textAlign: "center" }}>{L("Cần gỡ bài, yêu cầu nền tảng (Spotify, YouTube, iTunes…) hoặc yêu cầu khác?")} <a href="/newrequest" onClick={pick} style={{ color: OR, fontWeight: 800 }}>{L("Gửi yêu cầu khác →")}</a>{" · "}<a href="/newrequest/edit" style={{ color: OR, fontWeight: 800 }}>{L("Sửa yêu cầu đã gửi →")}</a></div>
+        {open && (
+          <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
+            <div role="dialog" aria-modal="true" aria-label={L("Bạn muốn gửi gì?")} onClick={(e) => e.stopPropagation()}
+              style={{ background: "#fff", borderRadius: 18, width: "min(860px, 100%)", maxHeight: "92vh", overflowY: "auto", padding: "18px 18px 22px", boxShadow: "0 20px 60px rgba(0,0,0,.35)" }}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                <div style={{ flex: 1 }}>
+                  <h2 style={{ fontSize: 22, margin: "0 0 4px", color: "#222" }}>{L("Bạn muốn gửi gì?")}</h2>
+                  <p style={{ ...hintS, margin: "0 0 12px" }}>{L("Bấm vào một thẻ để mở đúng trang. Bấm dấu ? nếu chưa chắc nên chọn thẻ nào.")}</p>
+                </div>
+                <button type="button" onClick={() => setOpen(false)} aria-label={L("Đóng")} style={{ border: "none", background: "#eee", borderRadius: 18, width: 36, height: 36, fontSize: 20, lineHeight: 1, cursor: "pointer", color: "#444" }}>×</button>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+                {CARDS.map(([k, title, sub, href, tip], i) => (
+                  <div key={k} className="vf-card" style={{ position: "relative", animation: "vfUp .55s cubic-bezier(.2,.8,.2,1) both", animationDelay: `${i * 70}ms` }}>
+                    <a href={href} onClick={pick} title={L(tip)} style={{ display: "block", textDecoration: "none", color: "inherit", padding: "16px 44px 16px 18px", borderRadius: 16, border: "2px solid #ddd", background: "#fff", height: "100%", boxSizing: "border-box" }}>
+                      <div style={{ fontSize: 18, fontWeight: 800, color: OR }}>{L(title)}</div>
+                      <div style={{ fontSize: 13.5, color: "#555", marginTop: 4, lineHeight: 1.45 }}>{L(sub)}</div>
+                    </a>
+                    <div style={{ position: "absolute", top: 12, right: 12 }}><Tip text={tip} /></div>
+                  </div>))}
+              </div>
             </div>
-            <div style={{ ...hintS, marginTop: 14, textAlign: "center" }}>{L("Cần gỡ bài, yêu cầu nền tảng (Spotify, YouTube, iTunes…) hoặc yêu cầu khác?")} <a href="/newrequest" onClick={pick} style={{ color: OR, fontWeight: 800 }}>{L("Gửi yêu cầu khác →")}</a></div>
           </div>
         )}
       </div>

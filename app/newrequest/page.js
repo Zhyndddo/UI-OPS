@@ -18,22 +18,34 @@ export default function NewRequestPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [locked, setLocked] = useState(false);   // Round 847 — opened from /VIEENTforartists with ?kind=…: one request type, own page (no type picker)
+  const [editing, setEditing] = useState(null);   // Round 851 — { code, email } while the partner edits a request already sent (from /newrequest/edit)
+  const [dup, setDup] = useState(null);           // Round 851 — { code, status, editable } when the server found the same request still open
   const [inboxKey, setInboxKey] = useState("");   // Round 832 — upload session for the optional proof file (Drive _INBOX/<key>)
   useEffect(() => { try { const a = new Uint8Array(12); crypto.getRandomValues(a); setInboxKey([...a].map((x) => x.toString(16).padStart(2, "0")).join("")); } catch { /* upload box stays hidden */ } }, []);
   useEffect(() => {
     const c = getCarry(); if (c) setF((o) => ({ ...o, label: c.label || "", sender_name: c.sender_name || "", sender_role: c.sender_role || "", contact_email: c.contact_email || "" }));
     try { const k = new URLSearchParams(window.location.search).get("kind"); if (k && REQUEST_KINDS[k]) { setF((o) => ({ ...o, kind: k })); setLocked(true); } } catch { /* ignore */ }
+    try {
+      if (new URLSearchParams(window.location.search).get("edit") === "1") {
+        const e = JSON.parse(sessionStorage.getItem("rq_edit") || "null");
+        if (e?.code && e.form) { setF((o) => ({ ...o, ...e.form, platforms: e.form.platforms || [], values: e.form.values || {} })); setEditing({ code: e.code, email: e.email }); }
+      }
+    } catch { /* ignore */ }
   }, []);
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }));
   const setVal = (k, v) => setF((o) => ({ ...o, values: { ...o.values, [k]: v } }));
   const setPer = (k, p, v) => setF((o) => ({ ...o, values: { ...o.values, [k]: { ...(o.values[k] || {}), [p]: v } } }));
   const togglePlat = (p) => setF((o) => ({ ...o, platforms: o.platforms.includes(p) ? o.platforms.filter((x) => x !== p) : [...o.platforms, p] }));
-  async function submit() {
-    setErr(""); setBusy(true);
+  async function submit(force) {
+    setErr(""); setBusy(true); setDup(null);
     try {
-      const r = await fetch("/api/request-form", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ form: { ...f, inbox_key: inboxKey } }) });
+      const r = editing
+        ? await fetch("/api/request-form/edit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save", code: editing.code, email: editing.email, form: { ...f, inbox_key: inboxKey } }) })
+        : await fetch("/api/request-form", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ form: { ...f, inbox_key: inboxKey }, force: force === true }) });
       const j = await r.json().catch(() => ({}));
+      if (r.status === 409 && j.duplicate) { setDup(j); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ } return; }
       if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+      if (editing) { try { sessionStorage.removeItem("rq_edit"); } catch { /* ignore */ } j.updated = true; }
       setDone(j); try { window.scrollTo({ top: 0 }); } catch { /* ignore */ }
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   }
@@ -41,7 +53,7 @@ export default function NewRequestPage() {
   if (done) return (
     <div className="rf-shell" style={wrap}><style>{LIGHT_PAGE_CSS}</style>
       <b style={{ letterSpacing: 1 }}>VIEENT</b>
-      <h1 style={{ fontSize: 26, color: OR }}>{L("Đã nhận yêu cầu của bạn")}</h1>
+      <h1 style={{ fontSize: 26, color: OR }}>{done.updated ? L("Đã cập nhật yêu cầu của bạn") : L("Đã nhận yêu cầu của bạn")}</h1>
       <div style={card}><p style={{ margin: 0 }}>{L("Mã tham chiếu")}: <b style={{ fontSize: 18 }}>{done.code}</b></p>
         <p style={hintS}>{done.emailed ? L("Chúng tôi đã gửi email xác nhận tới địa chỉ bạn nhập.") : L("Chưa gửi được email xác nhận — hãy lưu lại mã trên.")}</p>
         <p style={{ margin: "10px 0 0" }}><a href={`/newrequest/status?code=${encodeURIComponent(done.code)}`} style={{ color: OR, fontWeight: 800 }}>{L("Xem tình trạng yêu cầu →")}</a></p>
@@ -104,8 +116,18 @@ export default function NewRequestPage() {
         <div style={card}>
           <FileSlot inboxKey={inboxKey} field="proof.image" label={L("Minh chứng (không bắt buộc)")} hint={L("ảnh chụp màn hình, hợp đồng, giấy ủy quyền… hoặc dán link Google Drive")} value={f.proof || ""} onChange={(v) => set("proof", v)} accept="image/*,.pdf,.doc,.docx" />
         </div>)}
+      {dup && (
+        <div role="alert" style={{ background: "#fff6e5", border: "1px solid #f0cf94", color: "#7a4a00", borderRadius: 12, padding: "14px 16px", margin: "0 0 12px" }}>
+          <b>{L("Bạn đã gửi yêu cầu tương tự và chưa xử lý xong.")}</b> {L("Mã")}: <b>{dup.code}</b>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+            {dup.editable && <a href={`/newrequest/edit?code=${encodeURIComponent(dup.code)}`} style={{ padding: "9px 14px", background: OR, color: "#fff", borderRadius: 10, fontWeight: 800, textDecoration: "none" }}>{L("Sửa yêu cầu đó")}</a>}
+            <a href={`/newrequest/status?code=${encodeURIComponent(dup.code)}`} style={{ padding: "9px 14px", border: `2px solid ${OR}`, color: OR, borderRadius: 10, fontWeight: 800, textDecoration: "none" }}>{L("Xem tình trạng")}</a>
+            <button type="button" onClick={() => submit(true)} style={{ padding: "9px 14px", background: "#fff", border: "2px solid #bbb", color: "#444", borderRadius: 10, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>{L("Đây là việc khác, vẫn gửi mới")}</button>
+          </div>
+        </div>)}
+      {editing && <div role="status" style={{ background: "#eef6ff", border: "1px solid #b9d4f5", color: "#1d4f8f", borderRadius: 12, padding: "10px 14px", margin: "0 0 12px", fontWeight: 600 }}>{L("Đang sửa yêu cầu")} {editing.code} — {L("sửa xong bấm Gửi để cập nhật (không tạo yêu cầu mới).")}</div>}
       {err && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "0 0 12px", fontWeight: 600 }}>{err}</div>}
-      <button type="button" disabled={busy || !k} onClick={submit} style={{ width: "100%", padding: "16px", background: OR, color: "#fff", border: "none", borderRadius: 14, fontSize: 18, fontWeight: 800, cursor: busy || !k ? "not-allowed" : "pointer", opacity: busy || !k ? 0.6 : 1 }}>{busy ? L("Đang gửi…") : L("Gửi yêu cầu")}</button>
+      <button type="button" disabled={busy || !k} onClick={() => submit()} style={{ width: "100%", padding: "16px", background: OR, color: "#fff", border: "none", borderRadius: 14, fontSize: 18, fontWeight: 800, cursor: busy || !k ? "not-allowed" : "pointer", opacity: busy || !k ? 0.6 : 1 }}>{busy ? L("Đang gửi…") : L("Gửi yêu cầu")}</button>
     </div>
   );
 }
