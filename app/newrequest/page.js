@@ -17,11 +17,12 @@ export default function NewRequestPage() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const [locked, setLocked] = useState(false);   // Round 847 — opened from /VIEENTforartists with ?kind=…: one request type, own page (no type picker)
   const [inboxKey, setInboxKey] = useState("");   // Round 832 — upload session for the optional proof file (Drive _INBOX/<key>)
   useEffect(() => { try { const a = new Uint8Array(12); crypto.getRandomValues(a); setInboxKey([...a].map((x) => x.toString(16).padStart(2, "0")).join("")); } catch { /* upload box stays hidden */ } }, []);
   useEffect(() => {
     const c = getCarry(); if (c) setF((o) => ({ ...o, label: c.label || "", sender_name: c.sender_name || "", sender_role: c.sender_role || "", contact_email: c.contact_email || "" }));
-    try { const k = new URLSearchParams(window.location.search).get("kind"); if (k && REQUEST_KINDS[k]) setF((o) => ({ ...o, kind: k })); } catch { /* ignore */ }
+    try { const k = new URLSearchParams(window.location.search).get("kind"); if (k && REQUEST_KINDS[k]) { setF((o) => ({ ...o, kind: k })); setLocked(true); } } catch { /* ignore */ }
   }, []);
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }));
   const setVal = (k, v) => setF((o) => ({ ...o, values: { ...o.values, [k]: v } }));
@@ -55,9 +56,10 @@ export default function NewRequestPage() {
       <style>{LIGHT_PAGE_CSS}</style>
       <LangSwitch />
       <b style={{ letterSpacing: 1 }}>VIEENT</b>
-      <h1 style={{ fontSize: 28, margin: "14px 0 4px", lineHeight: 1.15, color: OR }}>{L("Gửi yêu cầu cho VIEENT")}</h1>
-      <p style={{ color: "#555", marginTop: 0 }}>{L("Chọn loại yêu cầu. Bộ phận AR sẽ kiểm tra và phản hồi qua email.")}</p>
-      {REQUEST_GROUPS.map((g) => (
+      <h1 style={{ fontSize: 28, margin: "14px 0 4px", lineHeight: 1.15, color: OR }}>{locked && K ? L(K.vi) : L("Gửi yêu cầu cho VIEENT")}</h1>
+      <p style={{ color: "#555", marginTop: 0 }}>{locked && K ? L(K.sub) : L("Chọn loại yêu cầu. Bộ phận AR sẽ kiểm tra và phản hồi qua email.")}</p>
+      {locked && <p style={{ margin: "0 0 12px", fontSize: 13.5 }}><a href="/VIEENTforartists" style={{ color: OR, fontWeight: 800 }}>{L("← Chọn việc khác")}</a> · <a href="/newrequest" style={{ color: "#555" }}>{L("Xem tất cả loại yêu cầu")}</a></p>}
+      {!locked && REQUEST_GROUPS.map((g) => (
         <div key={g} style={{ margin: "0 0 10px" }}>
           <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.6, color: "#777", margin: "0 0 6px" }}>{L(g).toUpperCase()}</div>
           <div role="radiogroup" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
