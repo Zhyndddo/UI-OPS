@@ -221,6 +221,9 @@ function fillChecklist(base, row, day, iso) {   // fills EMPTY cells only (never
 
 // Round 844 — copies the declaration's PDFs + the two Word files into the product's Drive folder. Used by Confirm (after the DB side is done) and by the "Đồng bộ file vào thư mục product" button.
 // Never throws; every failure ends up in drive.errors.
+// Round 847 — the Drive script saves ONE file at a time (it holds a lock), so 4 files sent together queue up and the LAST one (the Metadata Word file) waited longer than the old 20-25 s and was cut.
+// The four calls run together but may each wait up to 45 s (the route allows 60 s; the DB side is already done before this runs).
+const DRIVE_WAIT = 45000;
 async function syncProductFiles(db, row, relId, { inbox = null, force = false } = {}) {
   const drive = { pdf: false, infoPdf: false, docs: null, errors: [] };
   const idOf = (u) => { const m = String(u || "").match(/\/d\/([\w-]{15,})|[?&]id=([\w-]{15,})/); return m ? (m[1] || m[2]) : null; };
@@ -236,9 +239,9 @@ async function syncProductFiles(db, row, relId, { inbox = null, force = false } 
     if (inbox) tasks.push(moveInboxToRelease(db, relId, inbox).then((mv) => { if (!mv?.ok) drive.errors.push("inbox: " + (mv?.error || "failed")); }).catch((e) => drive.errors.push("inbox: " + e.message)));   // Round 700
     if (rp.ok) {
       const pid = idOf(row.pdf_url), iid = idOf(row.info && row.info._pdf_url);   // Round 725 — the signed PDF + the info PDF also go into the product's Drive folder (copies; the rights-declarations copies stay)
-      if (pid) tasks.push(callDrive({ action: "releaseCopyFile", ...rp.path, fileId: pid, fileName: `Khai bao ban quyen - ${row.song_title || "bai hat"}.pdf` }, 25000).then((j) => { if (j?.ok) drive.pdf = j.url || true; else drive.errors.push("pdf: " + (j?.error || "failed")); }).catch((e) => drive.errors.push("pdf: " + e.message)));
-      if (iid) { const { _inbox: _i, ...ans } = row.info; tasks.push(callDrive({ action: "releaseCopyFile", ...rp.path, fileId: iid, fileName: infoFileName(ans) + ".pdf" }, 25000).then((j) => { if (j?.ok) drive.infoPdf = true; else drive.errors.push("info pdf: " + (j?.error || "failed")); }).catch((e) => drive.errors.push("info pdf: " + e.message))); }
-      tasks.push(ensureInfoDocs(db, relId, { force, timeoutMs: 20000 }).then((dr) => { drive.docs = !!(dr && dr.ok); if (dr && !dr.ok && !dr.skipped) drive.errors.push("word: " + JSON.stringify(dr.errors || dr.error || "failed")); }).catch((e) => drive.errors.push("word: " + e.message)));   // Round 843
+      if (pid) tasks.push(callDrive({ action: "releaseCopyFile", ...rp.path, fileId: pid, fileName: `Khai bao ban quyen - ${row.song_title || "bai hat"}.pdf` }, DRIVE_WAIT).then((j) => { if (j?.ok) drive.pdf = j.url || true; else drive.errors.push("pdf: " + (j?.error || "failed")); }).catch((e) => drive.errors.push("pdf: " + e.message)));
+      if (iid) { const { _inbox: _i, ...ans } = row.info; tasks.push(callDrive({ action: "releaseCopyFile", ...rp.path, fileId: iid, fileName: infoFileName(ans) + ".pdf" }, DRIVE_WAIT).then((j) => { if (j?.ok) drive.infoPdf = true; else drive.errors.push("info pdf: " + (j?.error || "failed")); }).catch((e) => drive.errors.push("info pdf: " + e.message))); }
+      tasks.push(ensureInfoDocs(db, relId, { force, timeoutMs: DRIVE_WAIT }).then((dr) => { drive.docs = !!(dr && dr.ok); if (dr && !dr.ok && !dr.skipped) drive.errors.push("word: " + JSON.stringify(dr.errors || dr.error || "failed")); }).catch((e) => drive.errors.push("word: " + e.message)));   // Round 843
     }
     await Promise.all(tasks);
   } catch (e) { drive.errors.push(String(e.message || e).slice(0, 200)); }
