@@ -20,6 +20,7 @@ import { cleanReleaseInfo } from "../../../lib/releaseInfoForm";
 import { infoFileName } from "../../../lib/releaseInfoDocs";
 import { logAndNotifyDeclaration } from "../../../lib/tgFormNotice";
 import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder } from "../../../lib/releaseDriveFolder";
+import { ensureInfoDocs } from "../../../lib/releaseInfoDocsSave";
 import { runLinkIntake, linkNoticeLines } from "../../../lib/linkIntake";
 import { altEmailList } from "../../../lib/rightsAltEmail";
 
@@ -448,6 +449,8 @@ export async function POST(request) {
     } catch (e) { console.error("[rights-declaration] old-email notice failed:", e.message); return false; }
   };
   const uploadP = uploadDrive();
+  // Round 843 — product already known: the two editable Word files (Thông tin phát hành + Metadata/Lyrics) are made too, after the PDF upload (so the product folder exists). A failure is logged, never blocks.
+  const docsP = (info && rel) ? uploadP.catch(() => null).then(() => ensureInfoDocs(supabaseAdmin, rel.id, { force: true, timeoutMs: 15000 })).catch((e) => ({ ok: false, error: e.message })) : Promise.resolve(null);
   // Round 781 — Drive links the partner typed are copied into the submission folder; other hosts are flagged in the Telegram notice (download by hand)
   const linkP = (async () => {
     if (!info) return null;
@@ -458,7 +461,8 @@ export async function POST(request) {
       return await runLinkIntake(info, target);
     } catch (e) { console.error("[rights-declaration] link intake failed:", e.message); return null; }
   })();
-  const [pdfUrl, emailed, holderMailed, linkRes] = await Promise.all([uploadP, sendMail(), sendHolder(), sendOld(), linkP]).then((r) => [r[0], r[1], r[2], r[4]]);
+  const [pdfUrl, emailed, holderMailed, linkRes, docsRes] = await Promise.all([uploadP, sendMail(), sendHolder(), sendOld(), linkP, docsP]).then((r) => [r[0], r[1], r[2], r[4], r[5]]);
+  if (docsRes && !docsRes.ok && !docsRes.skipped) await logRights(supabaseAdmin, { song_key, declaration_id: id, ticket_id: tkt?.id, action: "info_docs_failed", ip, detail: { errors: docsRes.errors || docsRes.error || "failed" } });
   if (!emailed && (d.contact_email || mailFail)) await logRights(supabaseAdmin, { song_key, declaration_id: id, ticket_id: tkt?.id, action: "confirm_email_failed", ip, detail: { to: mailFail?.to || d.contact_email || null, error: mailFail?.error || (rightsMailer() ? "no PDF or no recipient" : "SMTP not configured") } });
   const upd = { ...(pdfUrl ? { pdf_url: pdfUrl } : {}), ...(tkt?.id ? { ticket_id: tkt.id } : {}), ...(infoPdfUrl && infoDraft ? { info: { ...infoDraft, _pdf_url: infoPdfUrl } } : {}) };
   if (Object.keys(upd).length) await supabaseAdmin.from("rights_declarations").update(upd).eq("id", id);

@@ -19,12 +19,12 @@ import { logRights, setRightsTicketStatus } from "../../../../lib/rightsLog";
 import { callDrive, resolveReleasePath, createReleaseFolder, moveInboxToRelease } from "../../../../lib/releaseDriveFolder";
 import { labelKey, labelSearchText } from "../../../../lib/labelName";
 import { infoFileName } from "../../../../lib/releaseInfoDocs";
-import { saveInfoDocs } from "../../../../lib/releaseInfoDocsSave";
+import { saveInfoDocs, ensureInfoDocs } from "../../../../lib/releaseInfoDocsSave";
 import { rightsRejectedSplit, infoRejectedSplit } from "../../../../lib/rejectArchive";
 import { heldReleaseIds, dropHeld } from "../../../../lib/heldReleases";
 import { altEmailsFor, altEmailList, ALT_EMAIL_RE } from "../../../../lib/rightsAltEmail";
 
-export const maxDuration = 30;
+export const maxDuration = 60;   // Round 844 — the confirm's Drive copies need more than 30 s when Drive is slow
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store" };
 
@@ -170,7 +170,10 @@ export async function GET(request) {
   const { data: rels } = ids.length ? await supabaseAdmin.from("releases").select("id, did, title, main_artist, label, drive_link").in("id", ids) : { data: [] };
   const byId = Object.fromEntries((rels || []).map((r) => [r.id, r]));
   const alts = await altEmailsFor(supabaseAdmin, (data || []).map((r) => r.id)).catch(() => new Map());   // Round 811 — extra emails AR allowed
-  return NextResponse.json({ rows: (data || []).map((r) => ({ ...r, release: byId[r.release_id] || null, alt_emails: alts.get(r.id) || [] })) }, { headers: noStore });
+  const whoIds = [...new Set((data || []).map((r) => r.confirmed_by).filter(Boolean))];   // Round 844 — who pressed Confirm / Reject
+  const { data: whoRows } = whoIds.length ? await supabaseAdmin.from("profiles").select("id, name").in("id", whoIds) : { data: [] };
+  const whoName = Object.fromEntries((whoRows || []).map((p) => [p.id, p.name]));
+  return NextResponse.json({ rows: (data || []).map((r) => ({ ...r, release: byId[r.release_id] || null, alt_emails: alts.get(r.id) || [], confirmed_by_name: r.confirmed_by ? whoName[r.confirmed_by] || null : null })) }, { headers: noStore });
 }
 
 const emptyEntry = () => ({ owner: "", validFrom: "", validTo: "", noTimeLimit: false, contract: "", note: "", fullyHeld: "" });
@@ -216,6 +219,28 @@ function fillChecklist(base, row, day, iso) {   // fills EMPTY cells only (never
   return cl;
 }
 
+// Round 844 — copies the declaration's PDFs + the two Word files into the product's Drive folder. Used by Confirm (after the DB side is done) and by the "Đồng bộ file vào thư mục product" button.
+// Never throws; every failure ends up in drive.errors.
+async function syncProductFiles(db, row, relId, { inbox = null, force = false } = {}) {
+  const drive = { pdf: false, infoPdf: false, docs: null, errors: [] };
+  const idOf = (u) => { const m = String(u || "").match(/\/d\/([\w-]{15,})|[?&]id=([\w-]{15,})/); return m ? (m[1] || m[2]) : null; };
+  try {
+    const f = await createReleaseFolder(db, relId);   // refuses by itself without a release date
+    const rp = await resolveReleasePath(db, relId);
+    if (!rp.ok) drive.errors.push("folder: " + (rp.error || (f && f.error) || "not found"));
+    const tasks = [];
+    if (inbox) tasks.push(moveInboxToRelease(db, relId, inbox).then((mv) => { if (!mv?.ok) drive.errors.push("inbox: " + (mv?.error || "failed")); }).catch((e) => drive.errors.push("inbox: " + e.message)));   // Round 700
+    if (rp.ok) {
+      const pid = idOf(row.pdf_url), iid = idOf(row.info && row.info._pdf_url);   // Round 725 — the signed PDF + the info PDF also go into the product's Drive folder (copies; the rights-declarations copies stay)
+      if (pid) tasks.push(callDrive({ action: "releaseCopyFile", ...rp.path, fileId: pid, fileName: `Khai bao ban quyen - ${row.song_title || "bai hat"}.pdf` }, 25000).then((j) => { if (j?.ok) drive.pdf = j.url || true; else drive.errors.push("pdf: " + (j?.error || "failed")); }).catch((e) => drive.errors.push("pdf: " + e.message)));
+      if (iid) { const { _inbox: _i, ...ans } = row.info; tasks.push(callDrive({ action: "releaseCopyFile", ...rp.path, fileId: iid, fileName: infoFileName(ans) + ".pdf" }, 25000).then((j) => { if (j?.ok) drive.infoPdf = true; else drive.errors.push("info pdf: " + (j?.error || "failed")); }).catch((e) => drive.errors.push("info pdf: " + e.message))); }
+      tasks.push(ensureInfoDocs(db, relId, { force, timeoutMs: 20000 }).then((dr) => { drive.docs = !!(dr && dr.ok); if (dr && !dr.ok && !dr.skipped) drive.errors.push("word: " + JSON.stringify(dr.errors || dr.error || "failed")); }).catch((e) => drive.errors.push("word: " + e.message)));   // Round 843
+    }
+    await Promise.all(tasks);
+  } catch (e) { drive.errors.push(String(e.message || e).slice(0, 200)); }
+  return drive;
+}
+
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const me = await caller(request);
@@ -232,6 +257,15 @@ export async function POST(request) {
     try { const j = await callDrive({ action: "declLogFix", rows }, 25000); if (!j?.ok) return NextResponse.json({ error: j?.error || "Apps Script did not accept declLogFix — paste the latest drive-webhook-v15.gs and deploy a new version." }, { status: 502, headers: noStore }); fixed = j.fixed || 0; }
     catch (e) { return NextResponse.json({ error: "Drive: " + e.message }, { status: 502, headers: noStore }); }
     return NextResponse.json({ ok: true, fixed }, { headers: noStore });
+  }
+  if (body.action === "list_unsynced") {   // Round 845 — confirmed declarations whose Confirm died halfway: status confirmed but no "confirmed" / "confirmed_backfill" line in the log
+    const { data: cf } = await supabaseAdmin.from("rights_declarations").select("id, song_title, performer, confirmed_at, confirmed_by, release_id, ticket_id").eq("status", "confirmed").not("release_id", "is", null).order("confirmed_at", { ascending: false }).limit(1000);
+    const ids = (cf || []).map((r) => r.id), logged = new Set();
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data: lg0 } = await supabaseAdmin.from("rights_declaration_log").select("declaration_id").in("declaration_id", ids.slice(i, i + 150)).in("action", ["confirmed", "confirmed_backfill"]);
+      (lg0 || []).forEach((l) => logged.add(l.declaration_id));
+    }
+    return NextResponse.json({ rows: (cf || []).filter((r) => !logged.has(r.id)) }, { headers: noStore });
   }
   if (body.action === "backfill_keys") {   // Round 645 — give declarations made before this round their match keys
     const { data: rs } = await supabaseAdmin.from("rights_declarations").select("id, song_title, performer").is("title_key", null).limit(1000);
@@ -341,6 +375,34 @@ export async function POST(request) {
     catch (e) { return NextResponse.json({ error: "Không gửi được email: " + e.message }, { status: 502, headers: noStore }); }
     await lg("link_resent", { detail: { to: maskEmail(to) } });
     return NextResponse.json({ ok: true }, { headers: noStore });
+  }
+  if (body.action === "repair_confirm") {   // Round 845 — finish a Confirm that died halfway: handout row, ticket COMPLETE (+ product / DID on it), the log line, then the Drive files
+    if (row.status !== "confirmed" || !row.release_id) return NextResponse.json({ error: "Khai báo này không ở trạng thái Confirmed có product." }, { status: 400, headers: noStore });
+    const { data: rel0 } = await supabaseAdmin.from("releases").select("id, did").eq("id", row.release_id).maybeSingle();
+    if (!rel0) return NextResponse.json({ error: "Product not found." }, { status: 404, headers: noStore });
+    let handoutInbox = null;
+    if (row.info && typeof row.info === "object") {
+      try {
+        const { data: have } = await supabaseAdmin.from("release_info_forms").select("release_id").eq("release_id", rel0.id).maybeSingle();
+        if (!have) { const { _inbox, ...answers } = row.info; await supabaseAdmin.from("release_info_forms").insert({ release_id: rel0.id, answers, status: "submitted", source: "public", contact_email: row.contact_email || null, submitted_at: row.created_at || new Date().toISOString(), updated_at: new Date().toISOString() }); handoutInbox = _inbox || null; }
+      } catch (e) { console.error("[rights-admin] repair handout:", e.message); }
+    }
+    if (row.ticket_id) {
+      try { const { data: tk } = await supabaseAdmin.from("tickets").select("data").eq("id", row.ticket_id).maybeSingle(); if (tk) await supabaseAdmin.from("tickets").update({ data: { ...(tk.data || {}), releaseId: rel0.id, did: rel0.did || "" } }).eq("id", row.ticket_id); } catch (e) { console.error("[rights-admin] repair ticket:", e.message); }
+      await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
+    }
+    await lg("confirmed_backfill", { detail: { release_id: rel0.id, original_confirmed_by: row.confirmed_by || null, original_confirmed_at: row.confirmed_at || null } });
+    const r = await syncProductFiles(supabaseAdmin, row, rel0.id, { inbox: handoutInbox });
+    await lg(r.errors.length ? "confirm_files_failed" : "confirm_files_ok", { detail: { at: "repair", pdf_copied: !!r.pdf, info_pdf_copied: r.infoPdf, word_docs: r.docs, errors: r.errors.length ? r.errors : undefined } });
+    if (r.errors.length) return NextResponse.json({ error: "Đã hoàn tất phần ticket nhưng file Drive chưa lưu hết: " + r.errors.join(" | ") }, { status: 500, headers: noStore });
+    return NextResponse.json({ ok: true, pdf: !!r.pdf, infoPdf: r.infoPdf, docs: r.docs }, { headers: noStore });
+  }
+  if (body.action === "sync_files" || body.action === "make_info_docs") {   // Round 843/844 — "Đồng bộ file vào thư mục product": PDFs + 2 Word files again (a confirm that died halfway, a Drive hiccup)
+    if (!row.release_id) return NextResponse.json({ error: "Khai báo này chưa gắn với product." }, { status: 400, headers: noStore });
+    const r = await syncProductFiles(supabaseAdmin, row, row.release_id, { force: true });
+    await lg(r.errors.length ? "confirm_files_failed" : "confirm_files_ok", { detail: { at: "manual", pdf_copied: !!r.pdf, info_pdf_copied: r.infoPdf, word_docs: r.docs, errors: r.errors.length ? r.errors : undefined } });
+    if (r.errors.length) return NextResponse.json({ error: "Một số file chưa lưu được: " + r.errors.join(" | ") }, { status: 500, headers: noStore });
+    return NextResponse.json({ ok: true, pdf: !!r.pdf, infoPdf: r.infoPdf, docs: r.docs }, { headers: noStore });
   }
   if (body.action === "alt_email_add" || body.action === "alt_email_remove") {   // Round 811 — AR allows another email to change / delete this declaration (reason recorded)
     const email = String(body.email || "").trim().toLowerCase();
@@ -479,40 +541,19 @@ export async function POST(request) {
   if (error && holdPatch.rights_fully_held && /rights_fully_held/.test(error.message)) { delete snap.fully_held_set; ({ error } = await supabaseAdmin.from("releases").update({ rights_declaration: decl, copyright_checklist: cl, ...credits }).eq("id", rel.id)); }   // column not created yet
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
   await supabaseAdmin.from("rights_declarations").update({ status: "confirmed", release_id: rel.id, confirmed_by: me.id, confirmed_at: now }).eq("id", row.id);
-  // Round 699 — handout info sent from the blank form (song was not linked yet): now it belongs to this product. Never overwrites a handout the product already has.
-  if (row.info && typeof row.info === "object") {
+  // Round 844 — DATABASE side first (fast): handout row, ticket, and the "confirmed" log line. The Drive work comes AFTER and never decides whether the confirm "happened".
+  // Before: the Drive copies ran first; past the 30 s limit the request died after status = confirmed was already written -> no log line, ticket not completed, no PDF in the product folder.
+  let handoutInbox = null;
+  if (row.info && typeof row.info === "object") {   // Round 699 — handout info sent from the blank form (song was not linked yet): now it belongs to this product. Never overwrites a handout the product already has.
     try {
       const { data: have } = await supabaseAdmin.from("release_info_forms").select("release_id").eq("release_id", rel.id).maybeSingle();
       if (!have) {
         const { _inbox, ...answers } = row.info;
         snap.info_created = true;
         await supabaseAdmin.from("release_info_forms").insert({ release_id: rel.id, answers, status: "submitted", source: "public", contact_email: row.contact_email || null, submitted_at: row.created_at || now, updated_at: now });
-        await createReleaseFolder(supabaseAdmin, rel.id);   // refuses by itself without a release date
-        if (_inbox) { const mv = await moveInboxToRelease(supabaseAdmin, rel.id, _inbox); if (!mv?.ok) console.error("[rights-admin] inbox move failed:", mv?.error); }   // Round 700
-        const sv = await saveInfoDocs(supabaseAdmin, rel.id, answers);
-        if (sv.docs && Object.keys(sv.docs).length) await supabaseAdmin.from("release_info_forms").update({ docs: sv.docs }).eq("release_id", rel.id);
+        handoutInbox = _inbox || null;
       }
     } catch (e) { console.error("[rights-admin] handout copy failed:", e.message); }
-  }
-  // Round 725 — the signed PDF also goes into the product's own Drive folder (copy; the rights-declarations copy stays)
-  let pdfCopied = null;
-  const fid = String(row.pdf_url || "").match(/\/d\/([\w-]{15,})|[?&]id=([\w-]{15,})/);
-  if (fid) {
-    try {
-      await createReleaseFolder(supabaseAdmin, rel.id);
-      const rp = await resolveReleasePath(supabaseAdmin, rel.id);
-      if (rp.ok) {
-        const j = await callDrive({ action: "releaseCopyFile", ...rp.path, fileId: fid[1] || fid[2], fileName: `Khai bao ban quyen - ${row.song_title || "bai hat"}.pdf` }, 40000);
-        if (j?.ok) pdfCopied = j.url || true; else console.error("[rights-admin] pdf copy failed:", j?.error);
-      }
-    } catch (e) { console.error("[rights-admin] pdf copy failed:", e.message); }
-  }
-  const ifid = String((row.info && row.info._pdf_url) || "").match(/\/d\/([\w-]{15,})|[?&]id=([\w-]{15,})/);   // the info part is its own PDF
-  if (ifid) {
-    try {
-      const rp2 = await resolveReleasePath(supabaseAdmin, rel.id);
-      if (rp2.ok) { const { _inbox: _i, ...ans } = row.info; await callDrive({ action: "releaseCopyFile", ...rp2.path, fileId: ifid[1] || ifid[2], fileName: infoFileName(ans) + ".pdf" }, 40000); }
-    } catch (e) { console.error("[rights-admin] info pdf copy failed:", e.message); }
   }
   if (row.ticket_id) {
     try {   // Round 767 — the ticket shows which product (and DID) it was confirmed into
@@ -521,6 +562,8 @@ export async function POST(request) {
     } catch (e) { console.error("[rights-admin] ticket did:", e.message); }
     await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
   }
-  await lg("confirmed", { detail: { release_id: rel.id, pdf_copied: !!pdfCopied, snapshot: snap } });
-  return NextResponse.json({ ok: true, pdfCopied: !!pdfCopied }, { headers: noStore });
+  await lg("confirmed", { detail: { release_id: rel.id, snapshot: snap } });
+  const drive = await syncProductFiles(supabaseAdmin, row, rel.id, { inbox: handoutInbox });   // Round 844
+  await lg(drive.errors.length ? "confirm_files_failed" : "confirm_files_ok", { detail: { pdf_copied: !!drive.pdf, info_pdf_copied: drive.infoPdf, word_docs: drive.docs, errors: drive.errors.length ? drive.errors : undefined } });
+  return NextResponse.json({ ok: true, pdfCopied: !!drive.pdf, filesFailed: drive.errors.length ? drive.errors : undefined }, { headers: noStore });
 }
