@@ -27,6 +27,11 @@ export default function PublicPicturePage() {
     if (saved) check(saved).then((tid) => { setTpl(tid); setCode(saved); }).catch(() => { try { sessionStorage.removeItem(KEY); } catch (e) {} });
   }, []);
 
+  function changeCode() {   // Round 850: go back to the code box (another code = another picture)
+    try { sessionStorage.removeItem(KEY); } catch (e) { /* private window */ }
+    setCode(""); setTpl(""); setInput(""); setErr("");
+  }
+
   async function submit(e) {
     e.preventDefault();
     if (!input.trim() || busy) return;
@@ -44,7 +49,15 @@ export default function PublicPicturePage() {
     <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--text)", padding: "24px 16px" }}>
       <div style={{ maxWidth: 900, margin: "0 auto" }}>
         <h1 style={{ fontSize: 20, margin: "0 0 16px" }}>Picture render</h1>
-        {code ? <PictureRender publicCode={code} templateId={tpl} /> : (
+        {code ? (
+          <>
+            <button type="button" onClick={changeCode}
+              style={{ margin: "0 0 12px", padding: "5px 12px", fontSize: 12.5, fontWeight: 700, borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-card)", color: "inherit", cursor: "pointer" }}>
+              ← Use another code
+            </button>
+            <PictureRender key={tpl} publicCode={code} templateId={tpl} />
+          </>
+        ) : (
           <form onSubmit={submit} style={{ maxWidth: 360 }}>
             <p style={{ fontSize: 13, color: "var(--text-faint)", marginTop: 0 }}>Enter the access code you were given.</p>
             <input
