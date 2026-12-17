@@ -227,7 +227,11 @@ async function syncProductFiles(db, row, relId, { inbox = null, force = false } 
   try {
     const f = await createReleaseFolder(db, relId);   // refuses by itself without a release date
     const rp = await resolveReleasePath(db, relId);
-    if (!rp.ok) drive.errors.push("folder: " + (rp.error || (f && f.error) || "not found"));
+    if (!rp.ok) {
+      const why = rp.error || (f && f.error) || "not found";
+      if (/cancel/i.test(why)) { drive.skipped = why; return drive; }   // Round 846 — a cancelled product gets no Drive folder: nothing to save, not an error
+      drive.errors.push("folder: " + why);
+    }
     const tasks = [];
     if (inbox) tasks.push(moveInboxToRelease(db, relId, inbox).then((mv) => { if (!mv?.ok) drive.errors.push("inbox: " + (mv?.error || "failed")); }).catch((e) => drive.errors.push("inbox: " + e.message)));   // Round 700
     if (rp.ok) {
@@ -265,7 +269,16 @@ export async function POST(request) {
       const { data: lg0 } = await supabaseAdmin.from("rights_declaration_log").select("declaration_id").in("declaration_id", ids.slice(i, i + 150)).in("action", ["confirmed", "confirmed_backfill"]);
       (lg0 || []).forEach((l) => logged.add(l.declaration_id));
     }
-    return NextResponse.json({ rows: (cf || []).filter((r) => !logged.has(r.id)) }, { headers: noStore });
+    const missing = (cf || []).filter((r) => !logged.has(r.id)).map((r) => ({ ...r, mode: "full" }));
+    // Round 846 — repaired / confirmed ones whose LAST file sync failed (Drive timeout): retry only the files
+    const lastFiles = new Map();
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data: fl } = await supabaseAdmin.from("rights_declaration_log").select("declaration_id, action, created_at").in("declaration_id", ids.slice(i, i + 150)).in("action", ["confirm_files_ok", "confirm_files_failed"]).order("created_at", { ascending: false });
+      for (const l of fl || []) if (!lastFiles.has(l.declaration_id)) lastFiles.set(l.declaration_id, l.action);
+    }
+    const missingIds = new Set(missing.map((r) => r.id));
+    const retry = (cf || []).filter((r) => !missingIds.has(r.id) && lastFiles.get(r.id) === "confirm_files_failed").map((r) => ({ ...r, mode: "files" }));
+    return NextResponse.json({ rows: [...missing, ...retry] }, { headers: noStore });
   }
   if (body.action === "backfill_keys") {   // Round 645 — give declarations made before this round their match keys
     const { data: rs } = await supabaseAdmin.from("rights_declarations").select("id, song_title, performer").is("title_key", null).limit(1000);
@@ -380,23 +393,25 @@ export async function POST(request) {
     if (row.status !== "confirmed" || !row.release_id) return NextResponse.json({ error: "Khai báo này không ở trạng thái Confirmed có product." }, { status: 400, headers: noStore });
     const { data: rel0 } = await supabaseAdmin.from("releases").select("id, did").eq("id", row.release_id).maybeSingle();
     if (!rel0) return NextResponse.json({ error: "Product not found." }, { status: 404, headers: noStore });
+    const { count: doneLog } = await supabaseAdmin.from("rights_declaration_log").select("id", { count: "exact", head: true }).eq("declaration_id", row.id).in("action", ["confirmed", "confirmed_backfill"]);
+    const dbDone = (doneLog || 0) > 0;   // Round 846 — a second run (files retry) must not log / change the ticket again
     let handoutInbox = null;
-    if (row.info && typeof row.info === "object") {
+    if (!dbDone && row.info && typeof row.info === "object") {
       try {
         const { data: have } = await supabaseAdmin.from("release_info_forms").select("release_id").eq("release_id", rel0.id).maybeSingle();
         if (!have) { const { _inbox, ...answers } = row.info; await supabaseAdmin.from("release_info_forms").insert({ release_id: rel0.id, answers, status: "submitted", source: "public", contact_email: row.contact_email || null, submitted_at: row.created_at || new Date().toISOString(), updated_at: new Date().toISOString() }); handoutInbox = _inbox || null; }
       } catch (e) { console.error("[rights-admin] repair handout:", e.message); }
     }
-    if (row.ticket_id) {
+    if (!dbDone && row.ticket_id) {
       try { const { data: tk } = await supabaseAdmin.from("tickets").select("data").eq("id", row.ticket_id).maybeSingle(); if (tk) await supabaseAdmin.from("tickets").update({ data: { ...(tk.data || {}), releaseId: rel0.id, did: rel0.did || "" } }).eq("id", row.ticket_id); } catch (e) { console.error("[rights-admin] repair ticket:", e.message); }
       await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
     }
     let origName = null;   // the history line shows the person who really pressed Confirm, not whoever runs the repair
-    if (row.confirmed_by) { const { data: cp } = await supabaseAdmin.from("profiles").select("name").eq("id", row.confirmed_by).maybeSingle(); origName = cp?.name || null; }
+    if (!dbDone && row.confirmed_by) { const { data: cp } = await supabaseAdmin.from("profiles").select("name").eq("id", row.confirmed_by).maybeSingle(); origName = cp?.name || null; }
     const origAt = row.confirmed_at ? new Date(row.confirmed_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "?";
-    await lg("confirmed_backfill", { actor: origName || me.name || me.id, reason: `Bù nhật ký: Confirmed gốc lúc ${origAt}${origName ? ` bởi ${origName}` : ""}; chạy bù bởi ${me.name || me.id}`, detail: { release_id: rel0.id, original_confirmed_by: row.confirmed_by || null, original_confirmed_at: row.confirmed_at || null, repaired_by: me.name || me.id } });
+    if (!dbDone) await lg("confirmed_backfill", { actor: origName || me.name || me.id, reason: `Bù nhật ký: Confirmed gốc lúc ${origAt}${origName ? ` bởi ${origName}` : ""}; chạy bù bởi ${me.name || me.id}`, detail: { release_id: rel0.id, original_confirmed_by: row.confirmed_by || null, original_confirmed_at: row.confirmed_at || null, repaired_by: me.name || me.id } });
     const r = await syncProductFiles(supabaseAdmin, row, rel0.id, { inbox: handoutInbox });
-    await lg(r.errors.length ? "confirm_files_failed" : "confirm_files_ok", { detail: { at: "repair", pdf_copied: !!r.pdf, info_pdf_copied: r.infoPdf, word_docs: r.docs, errors: r.errors.length ? r.errors : undefined } });
+    await lg(r.errors.length ? "confirm_files_failed" : "confirm_files_ok", { detail: { at: "repair", pdf_copied: !!r.pdf, info_pdf_copied: r.infoPdf, word_docs: r.docs, skipped: r.skipped || undefined, errors: r.errors.length ? r.errors : undefined } });
     if (r.errors.length) return NextResponse.json({ error: "Đã hoàn tất phần ticket nhưng file Drive chưa lưu hết: " + r.errors.join(" | ") }, { status: 500, headers: noStore });
     return NextResponse.json({ ok: true, pdf: !!r.pdf, infoPdf: r.infoPdf, docs: r.docs }, { headers: noStore });
   }
