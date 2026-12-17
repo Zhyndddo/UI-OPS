@@ -391,7 +391,10 @@ export async function POST(request) {
       try { const { data: tk } = await supabaseAdmin.from("tickets").select("data").eq("id", row.ticket_id).maybeSingle(); if (tk) await supabaseAdmin.from("tickets").update({ data: { ...(tk.data || {}), releaseId: rel0.id, did: rel0.did || "" } }).eq("id", row.ticket_id); } catch (e) { console.error("[rights-admin] repair ticket:", e.message); }
       await setRightsTicketStatus(supabaseAdmin, row.ticket_id, "COMPLETE");
     }
-    await lg("confirmed_backfill", { detail: { release_id: rel0.id, original_confirmed_by: row.confirmed_by || null, original_confirmed_at: row.confirmed_at || null } });
+    let origName = null;   // the history line shows the person who really pressed Confirm, not whoever runs the repair
+    if (row.confirmed_by) { const { data: cp } = await supabaseAdmin.from("profiles").select("name").eq("id", row.confirmed_by).maybeSingle(); origName = cp?.name || null; }
+    const origAt = row.confirmed_at ? new Date(row.confirmed_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "?";
+    await lg("confirmed_backfill", { actor: origName || me.name || me.id, reason: `Bù nhật ký: Confirmed gốc lúc ${origAt}${origName ? ` bởi ${origName}` : ""}; chạy bù bởi ${me.name || me.id}`, detail: { release_id: rel0.id, original_confirmed_by: row.confirmed_by || null, original_confirmed_at: row.confirmed_at || null, repaired_by: me.name || me.id } });
     const r = await syncProductFiles(supabaseAdmin, row, rel0.id, { inbox: handoutInbox });
     await lg(r.errors.length ? "confirm_files_failed" : "confirm_files_ok", { detail: { at: "repair", pdf_copied: !!r.pdf, info_pdf_copied: r.infoPdf, word_docs: r.docs, errors: r.errors.length ? r.errors : undefined } });
     if (r.errors.length) return NextResponse.json({ error: "Đã hoàn tất phần ticket nhưng file Drive chưa lưu hết: " + r.errors.join(" | ") }, { status: 500, headers: noStore });
