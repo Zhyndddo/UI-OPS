@@ -412,6 +412,7 @@ export async function POST(request) {
   await logRights(supabaseAdmin, { song_key, declaration_id: id, ticket_id: tkt?.id, action: replaced ? "replaced" : "declared", reason: replaced ? reason : null, ip, detail: { old_id: replaced?.id || null, old_email: replaced?.contact_email ? maskEmail(replaced.contact_email) : null, new_email: maskEmail(d.contact_email), ticket_reopened: !!tkt?.reopened } });
   // optional: email the SAME pdf to the address the submitter typed (one recipient, fixed template). No email / failure -> the page downloads it.
   // Round 640: Drive upload and email now run AT THE SAME TIME (was one after the other) -> the submit waits for the slower one only.
+  let mailFail = null;   // Round 841 — remembered so a failed confirmation e-mail leaves a record in the ticket history (before: only the server log)
   const sendMail = async () => {
     // Round 766 — ONE e-mail: To = the artist, Cc = leader + AR groups (RIGHTS_NOTIFY_EMAILS), the artist is asked to "Reply all" with a confirmation sentence.
     // It replaces the separate internal copy. Written in the language chosen on the form. No artist e-mail typed -> the groups get it directly.
@@ -428,7 +429,7 @@ export async function POST(request) {
         attachments: [...(b64 ? [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }] : []), ...(ib64 ? [{ filename: infoAttachName(rel?.did, d.song_title, d.performer), content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
       });
       return true;
-    } catch (e) { console.error("[rights-declaration] mail failed:", e.message); return false; }
+    } catch (e) { console.error("[rights-declaration] mail failed:", e.message); mailFail = { to, error: String(e.message || e).slice(0, 300) }; return false; }
   };
   const sendHolder = async () => {   // the right holder gets their private confirmation link
     if (!(needsHolder && sign.provider === "inhouse")) return null;
@@ -458,6 +459,7 @@ export async function POST(request) {
     } catch (e) { console.error("[rights-declaration] link intake failed:", e.message); return null; }
   })();
   const [pdfUrl, emailed, holderMailed, linkRes] = await Promise.all([uploadP, sendMail(), sendHolder(), sendOld(), linkP]).then((r) => [r[0], r[1], r[2], r[4]]);
+  if (!emailed && (d.contact_email || mailFail)) await logRights(supabaseAdmin, { song_key, declaration_id: id, ticket_id: tkt?.id, action: "confirm_email_failed", ip, detail: { to: mailFail?.to || d.contact_email || null, error: mailFail?.error || (rightsMailer() ? "no PDF or no recipient" : "SMTP not configured") } });
   const upd = { ...(pdfUrl ? { pdf_url: pdfUrl } : {}), ...(tkt?.id ? { ticket_id: tkt.id } : {}), ...(infoPdfUrl && infoDraft ? { info: { ...infoDraft, _pdf_url: infoPdfUrl } } : {}) };
   if (Object.keys(upd).length) await supabaseAdmin.from("rights_declarations").update(upd).eq("id", id);
   try {   // Round 727: Excel log row + Friday message in the AR group topic (best effort)
