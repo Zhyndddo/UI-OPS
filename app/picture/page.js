@@ -9,6 +9,7 @@ const KEY = "picture_render_code";
 
 export default function PublicPicturePage() {
   const [code, setCode] = useState("");      // accepted code
+  const [tpl, setTpl] = useState("");        // template this code opens (Round 849)
   const [input, setInput] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,12 +18,13 @@ export default function PublicPicturePage() {
     const r = await fetch("/api/picture-render-public", { method: "POST", headers: { "x-access-code": encodeURIComponent(c), "x-check": "1" } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    return j.template || "";
   }
 
   useEffect(() => {
     let saved = "";
     try { saved = sessionStorage.getItem(KEY) || ""; } catch (e) { /* private window */ }
-    if (saved) check(saved).then(() => setCode(saved)).catch(() => { try { sessionStorage.removeItem(KEY); } catch (e) {} });
+    if (saved) check(saved).then((tid) => { setTpl(tid); setCode(saved); }).catch(() => { try { sessionStorage.removeItem(KEY); } catch (e) {} });
   }, []);
 
   async function submit(e) {
@@ -30,7 +32,8 @@ export default function PublicPicturePage() {
     if (!input.trim() || busy) return;
     setBusy(true); setErr("");
     try {
-      await check(input.trim());
+      const tid = await check(input.trim());
+      setTpl(tid);
       try { sessionStorage.setItem(KEY, input.trim()); } catch (e2) {}
       setCode(input.trim());
     } catch (e2) { setErr(e2.message); }
@@ -40,8 +43,8 @@ export default function PublicPicturePage() {
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--text)", padding: "24px 16px" }}>
       <div style={{ maxWidth: 900, margin: "0 auto" }}>
-        <h1 style={{ fontSize: 20, margin: "0 0 16px" }}>Invitation picture</h1>
-        {code ? <PictureRender publicCode={code} /> : (
+        <h1 style={{ fontSize: 20, margin: "0 0 16px" }}>Picture render</h1>
+        {code ? <PictureRender publicCode={code} templateId={tpl} /> : (
           <form onSubmit={submit} style={{ maxWidth: 360 }}>
             <p style={{ fontSize: 13, color: "var(--text-faint)", marginTop: 0 }}>Enter the access code you were given.</p>
             <input

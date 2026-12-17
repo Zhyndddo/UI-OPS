@@ -3,8 +3,7 @@
 // PNG/JPEG only, <= 4.4 MB, template folder must be a known one. Nothing is written to the database.
 // Limits are kept in server memory (no database, as requested): they are per server instance, so they are a brake, not a vault.
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "crypto";
-import { PICTURE_TEMPLATES } from "../../../lib/pictureRenderConfig";
+import { resolveCode, templateById } from "../../../lib/pictureCodes";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -27,33 +26,25 @@ function count(key) {
 function add(key) { count(key); hits.get(key).push(Date.now()); }
 function sweep() { if (hits.size > 5000) { const now = Date.now(); for (const [k, a] of hits) if (!a.length || now - a[a.length - 1] > WINDOW_MS) hits.delete(k); } }
 
-function sameCode(a, b) {
-  const x = Buffer.from(a), y = Buffer.from(b);
-  if (x.length !== y.length) return false;
-  return timingSafeEqual(x, y);
-}
-
 export async function POST(request) {
   sweep();
-  const expected = clean(process.env.PICTURE_PUBLIC_CODE);
-  if (!expected) return NextResponse.json({ error: "This page is not switched on yet." }, { status: 503, headers: noStore });
-
   const ip = (request.headers.get("x-forwarded-for") || "unknown").split(",")[0].trim();
   if (count("bad:" + ip) >= LIMIT_BAD_CODES_PER_IP) return NextResponse.json({ error: "Too many wrong codes. Try again in 10 minutes." }, { status: 429, headers: noStore });
 
   let given = "";
   try { given = clean(decodeURIComponent(request.headers.get("x-access-code") || "")); } catch (e) { given = ""; }
-  if (!given || !sameCode(given, expected)) {
+  const tplId = given ? await resolveCode(given) : "";   // Round 849: each code opens ONE template
+  if (!tplId) {
     add("bad:" + ip);
     return NextResponse.json({ error: "Wrong access code." }, { status: 401, headers: noStore });
   }
-  if (request.headers.get("x-check") === "1") return NextResponse.json({ ok: true }, { headers: noStore });
+  if (request.headers.get("x-check") === "1") return NextResponse.json({ ok: true, template: tplId }, { headers: noStore });
 
   if (count("up:" + ip) >= LIMIT_UPLOADS_PER_IP || count("up:all") >= LIMIT_UPLOADS_GLOBAL)
     return NextResponse.json({ error: "Too many pictures saved to Drive just now. Your downloads still work; wait a few minutes to save more." }, { status: 429, headers: noStore });
 
-  const folder = decodeURIComponent(request.headers.get("x-folder") || "");
-  if (!PICTURE_TEMPLATES.some((t) => t.driveFolder === folder)) return NextResponse.json({ error: "Unknown template." }, { status: 400, headers: noStore });
+  const folder = templateById(tplId).driveFolder;   // the code decides the Drive folder; x-folder from the browser is ignored
+  if (decodeURIComponent(request.headers.get("x-folder") || "") !== folder) return NextResponse.json({ error: "This code does not open that picture." }, { status: 403, headers: noStore });
   const mime = (request.headers.get("content-type") || "").split(";")[0].trim();
   if (mime !== "image/png" && mime !== "image/jpeg" && mime !== "application/pdf") return NextResponse.json({ error: "PNG, JPEG or PDF only." }, { status: 400, headers: noStore });
   let filename = decodeURIComponent(request.headers.get("x-filename") || "picture.png");
