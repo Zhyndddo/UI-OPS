@@ -76,7 +76,7 @@ export default function ArtistsPageZero() {
   // one code box for every kind of code: RQ- (request) and PS- (Phái sinh) open the form with the old answers; RD- is only a reference code
   async function openByCode() {
     setCerr(""); setCinfo(""); setCbusy(true);
-    const code = rcode.trim().toUpperCase(), email = (remail.trim() || String(c.contact_email || "").trim());
+    const code = rcode.trim().toUpperCase(), email = String(c.contact_email || "").trim();
     // Round 856 — what the sender already typed in the boxes below wins over what the old form had; empty boxes are filled from the old form
     const mix = (k, old) => (String(c[k] || "").trim() ? String(c[k]).trim() : String(old || ""));
     try {
@@ -116,7 +116,7 @@ export default function ArtistsPageZero() {
         <div style={{ position: "absolute", left: "-30%", top: "-30%", width: "160%", height: "160%", transform: "rotate(-16deg)", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: 104, alignItems: "center", justifyItems: "center" }}>
           {Array.from({ length: 330 }, (_, n) => (n + Math.floor(n / 9)) % 2 === 0
             ? <img key={n} src="/brand/vieent-badge-black.png" alt="" style={{ width: 150, height: "auto" }} />
-            : <span key={n} style={{ fontWeight: 800, fontSize: 17, color: OR_DK, whiteSpace: "nowrap" }}>{L(CARDS[Math.floor(n / 2) % CARDS.length][1])}</span>)}
+            : <span key={n} style={{ fontWeight: 800, fontSize: 17, color: OR_DK, whiteSpace: "normal", maxWidth: 150, textAlign: "center", lineHeight: 1.15 }}>{L(CARDS[Math.floor(n / 2) % CARDS.length][1])}</span>)}
         </div>
       </div>
       <div className="rf-shell" style={wrap}>
@@ -136,9 +136,8 @@ export default function ArtistsPageZero() {
           {showCode && (
             <div style={{ marginTop: 12 }}>
               <Field label={L("Mã *")}><input style={inp} value={rcode} maxLength={14} placeholder="RQ-XXXXXXXX / PS-XXXXXXXX" onChange={(e) => setRcode(e.target.value.toUpperCase())} autoFocus /></Field>
-              <Field label={L("Email đã dùng khi gửi")}><input type="email" style={inp} value={remail} maxLength={120} placeholder={c.contact_email || ""} onChange={(e) => setRemail(e.target.value)} autoComplete="email" /></Field>
-              <p style={hintS}>{L("Để trống thì dùng email ở phần Người gửi bên dưới. Phần Label / Người gửi bạn đã điền bên dưới sẽ được dùng thay cho thông tin cũ; ô nào để trống sẽ lấy từ yêu cầu đã gửi.")}</p>
-              <button type="button" disabled={cbusy || !rcode || !(remail || c.contact_email)} onClick={openByCode} style={{ marginTop: 6, width: "100%", padding: "14px", background: OR, color: "#fff", border: "none", borderRadius: 12, fontSize: 17, fontWeight: 800, cursor: cbusy || !rcode || !(remail || c.contact_email) ? "not-allowed" : "pointer", opacity: cbusy || !rcode || !(remail || c.contact_email) ? 0.6 : 1 }}>{cbusy ? L("Đang mở…") : L("Mở để sửa")}</button>
+              <p style={hintS}>{L("Mã được kiểm tra với Email liên hệ ở phần Người gửi bên dưới (điền email bạn đã dùng khi gửi). Label / Người gửi bạn điền sẽ được dùng thay cho thông tin cũ; ô nào để trống sẽ lấy từ yêu cầu đã gửi.")}</p>
+              <button type="button" disabled={cbusy || !rcode || !c.contact_email} onClick={openByCode} style={{ marginTop: 6, width: "100%", padding: "14px", background: OR, color: "#fff", border: "none", borderRadius: 12, fontSize: 17, fontWeight: 800, cursor: cbusy || !rcode || !c.contact_email ? "not-allowed" : "pointer", opacity: cbusy || !rcode || !c.contact_email ? 0.6 : 1 }}>{cbusy ? L("Đang mở…") : L("Mở để sửa")}</button>
               {cerr && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0", fontWeight: 600 }}>{cerr}</div>}
               {cinfo && <div role="status" style={{ background: "#fff6e5", border: "1px solid #f0cf94", color: "#7a4a00", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0" }}>{cinfo}</div>}
               <p style={hintS}><a href="/newrequest/status" style={{ color: OR, fontWeight: 800 }}>{L("Chỉ muốn xem tình trạng yêu cầu? →")}</a></p>

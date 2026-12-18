@@ -23,6 +23,7 @@ import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder 
 import { ensureInfoDocs } from "../../../lib/releaseInfoDocsSave";
 import { runLinkIntake, linkNoticeLines } from "../../../lib/linkIntake";
 import { altEmailList } from "../../../lib/rightsAltEmail";
+import { isDemoRequest, sendMailDemoAware } from "../../../lib/demoMode";   // Round 858 — /newprojectdemo: same API, side effects go to the test targets
 
 export const maxDuration = 60;   // Round 814 — was 30: replace-submit (two Drive uploads + email + notices) could pass it and answer 504
 export const dynamic = "force-dynamic";
@@ -32,6 +33,9 @@ const RIGHT_VI = { master: "Bản ghi", performing: "Biểu diễn", publishing:
 const logRightsText = (o, until) => Object.keys(RIGHT_VI).filter((k) => o && o[k]).map((k) => RIGHT_VI[k] + (until && until[k] ? ` (đến ${until[k]})` : "")).join(", ");
 const clean = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
 const MAX_PDF = 4 * 1024 * 1024;
+// Round 858 — demo rows carry verify_audit._demo:true; a demo page only ever sees / compares with demo rows and a real page never sees them
+const isDemoVA = (va) => !!(va && va._demo);
+const scopeDemo = (q, demo) => (demo ? q.eq("verify_audit->>_demo", "true") : q.or("verify_audit->>_demo.is.null,verify_audit->>_demo.neq.true"));
 const slugAscii = (s, n = 60) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n).replace(/-+$/, "");
 // Round 731 — email attachment name of the release-info PDF: Thong-tin-phat-hanh-<DID>-<title>-<artist>.pdf (parts that are empty are skipped)
 const infoAttachName = (did, title, artist) => ["Thong-tin-phat-hanh", slugAscii(did, 30), slugAscii(title), slugAscii(artist)].filter(Boolean).join("-") + ".pdf";
@@ -61,16 +65,17 @@ async function titleCache() {
 // Round 645 — as the declarer types title + performer: is that song already declared (same title + performer ignoring accents, case, symbols, look-alike letters)?
 // Returns only a MASKED email and a signed claim; the product match lets the declaration attach to the app's release automatically.
 async function checkDup(request, ip, sp) {
+  const demo = isDemoRequest(request);
   if (await countHits("rd-chk:" + ip) >= 40) return NextResponse.json({ error: "Quá nhiều lượt kiểm tra. Thử lại sau ít phút." }, { status: 429, headers: noStore });
   await addHit("rd-chk:" + ip);
   const tk = textKey(String(sp.get("title") || "").slice(0, 200)), ak = artistKeyOf(String(sp.get("artist") || "").slice(0, 200));
   const out = { declared: false, masked: null, claim: null, release: null };
   if (tk.length < 2) return NextResponse.json(out, { headers: noStore });
   try {
-    const { data } = await supabaseAdmin.from("rights_declarations").select("id, contact_email").eq("title_key", tk).eq("artist_key", ak).in("status", ["pending", "confirmed"]).order("created_at", { ascending: false }).limit(1);
+    const { data } = await scopeDemo(supabaseAdmin.from("rights_declarations").select("id, contact_email").eq("title_key", tk).eq("artist_key", ak).in("status", ["pending", "confirmed"]), demo).order("created_at", { ascending: false }).limit(1);
     if (data?.[0]) { out.declared = true; out.masked = data[0].contact_email ? maskEmail(data[0].contact_email) : null; out.maskedAlt = (await altEmailList(supabaseAdmin, data[0].id).catch(() => [])).map((x) => maskEmail(x.email)); out.claim = sign({ id: data[0].id, x: Date.now() + 30 * 60 * 1000 }, "claim"); }
   } catch (e) { /* SQL not run yet: no duplicate check */ }
-  if (ak) {
+  if (ak && !demo) {   // demo never links to a real product
     const hits = (await titleCache()).filter((r) => r.tk === tk && r.ak === ak);
     if (hits.length === 1) out.release = { title: hits[0].title, token: makeRightsToken(hits[0].id) };
   }
@@ -80,12 +85,14 @@ async function checkDup(request, ip, sp) {
 export async function GET(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
+  const demo = isDemoRequest(request);
   if (new URL(request.url).searchParams.get("view") != null) return NextResponse.json({ vt: sign({ t: new Date().toISOString(), ip, x: Date.now() + 3 * 3600 * 1000 }, "view") }, { headers: noStore });   // Round 649: "form opened" evidence, signed by the server
   if (new URL(request.url).searchParams.get("check") != null) return checkDup(request, ip, new URL(request.url).searchParams);   // Round 645
   const q = new URL(request.url).searchParams.get("q");
   if (q != null) {
     if (await countHits("rd-search:" + ip) >= 60) return NextResponse.json({ error: "Quá nhiều lượt tìm. Thử lại sau ít phút." }, { status: 429, headers: noStore });
     await addHit("rd-search:" + ip);
+    if (demo) return NextResponse.json({ results: [] }, { headers: noStore });   // Round 858 — demo form: no real products to pick
     if (q === "_warm") { await titleCache(); return NextResponse.json({ results: [] }, { headers: noStore }); }   // page-load warm-up: first real search is instant
     const needle = norm(q.trim().slice(0, 60));
     if (needle.length < 3) return NextResponse.json({ results: [] }, { headers: noStore });
@@ -100,7 +107,7 @@ export async function GET(request) {
     const c = unsign(pre, "prefill");
     if (!c || !c.id || c.x < Date.now()) return NextResponse.json({ error: "expired" }, { status: 404, headers: noStore });
     const { data: r } = await supabaseAdmin.from("rights_declarations").select("*").eq("id", c.id).maybeSingle();
-    if (!r) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
+    if (!r || isDemoVA(r.verify_audit) !== demo) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
     let info = (r.info && typeof r.info === "object") ? { ...r.info } : {};
     delete info._inbox;
     if (Object.keys(info).length < 4 && r.release_id) { const { data: fr } = await supabaseAdmin.from("release_info_forms").select("answers").eq("release_id", r.release_id).maybeSingle(); if (fr?.answers) info = { ...fr.answers }; }
@@ -109,7 +116,7 @@ export async function GET(request) {
     for (const k of ["owned", "licensed", "licensed_until"]) if (r[k] && typeof r[k] === "object") form[k] = r[k];
     return NextResponse.json({ form, info }, { headers: noStore });
   }
-  const id = readRightsToken(new URL(request.url).searchParams.get("token"));
+  const id = demo ? null : readRightsToken(new URL(request.url).searchParams.get("token"));
   const rel = id ? await loadRelease(id) : null;
   if (!rel) return NextResponse.json({ error: "not_found" }, { status: 404, headers: noStore });
   return NextResponse.json({ release: { title: rel.title || "", performer: rel.main_artist || "", composer: rel.publishing_composer || "" } }, { headers: noStore });
@@ -139,11 +146,12 @@ async function staffByEmail(email) {
 const staffActor = (p) => (p ? `staff:${p.name || p.email}`.slice(0, 120) : undefined);
 
 async function dupStep(request, body, ip) {
+  const demo = isDemoRequest(request);
   const c = unsign(body.claim, "claim");
   if (!c || c.x < Date.now()) return fail("Phiên đã hết hạn. Vui lòng nhập lại tên bài hát để kiểm tra.", 400);
   const { data: row } = await supabaseAdmin.from("rights_declarations").select("*").eq("id", c.id).maybeSingle();
-  if (!row || !["pending", "confirmed"].includes(row.status)) return fail("Khai báo cũ không còn hiệu lực. Vui lòng tải lại trang.", 404);
-  const song_key = `${row.title_key}|${row.artist_key}`;
+  if (!row || !["pending", "confirmed"].includes(row.status) || isDemoVA(row.verify_audit) !== demo) return fail("Khai báo cũ không còn hiệu lực. Vui lòng tải lại trang.", 404);
+  const song_key = `${demo ? "demo|" : ""}${row.title_key}|${row.artist_key}`;
   const log = (action, extra = {}) => logRights(supabaseAdmin, { song_key, declaration_id: row.id, ticket_id: row.ticket_id, action, ip, ...extra });
   // Round 806 — "xem lại bản đã khai báo": shown on screen (read-only, greyed) instead of emailed. Only the declaration itself — never the contact email,
   // right-holder, signer or proof — so a person who merely typed the same title + artist does not get private details.
@@ -164,7 +172,7 @@ async function dupStep(request, body, ip) {
     if (!to) return fail("Khai báo cũ không có email gốc để gửi bản sao. Hãy chọn xoá khai báo cũ và nhập email đã được VIEENT cho phép.", 400);
     if (await countHits("rd-copy:" + row.id) >= 3 || await countHits("rd-copy-ip:" + ip) >= 6) return fail("Đã gửi quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     await addHit("rd-copy:" + row.id); await addHit("rd-copy-ip:" + ip);
-    try { await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to, subject: `VIEENT — Bản sao khai báo bản quyền: ${row.song_title}`.slice(0, 150), html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người vừa yêu cầu xem lại khai báo bản quyền đã gửi bằng email này:</p>${rightsText(row)}<p style="font-size:12px;color:#666">Nếu không phải bạn yêu cầu, bạn có thể bỏ qua email này.</p></div>` }); }
+    try { await sendMailDemoAware(mail, demo, { to, subject: `VIEENT — Bản sao khai báo bản quyền: ${row.song_title}`.slice(0, 150), html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người vừa yêu cầu xem lại khai báo bản quyền đã gửi bằng email này:</p>${rightsText(row)}<p style="font-size:12px;color:#666">Nếu không phải bạn yêu cầu, bạn có thể bỏ qua email này.</p></div>` }); }
     catch (e) { console.error("[rights-declaration] copy mail failed:", e.message); return fail("Không gửi được email. Vui lòng thử lại.", 502); }
     await log("copy_sent", { detail: { to: maskEmail(to) } });
     return ok({ masked: maskEmail(to) });
@@ -180,7 +188,7 @@ async function dupStep(request, body, ip) {
     if (await countHits("rd-oldotp:" + row.id) >= 3) return fail("Đã gửi mã quá nhiều lần. Vui lòng thử lại sau 10 phút.", 429);
     await addHit("rd-oldotp:" + row.id);
     const { challenge, code } = newChallenge(`${key}:${typed}`);   // the code is bound to the typed email
-    try { await mail.transport.sendMail({ from: mail.from, replyTo: mail.replyTo, to: typed, subject: `VIEENT — Mã xác nhận xoá khai báo bản quyền: ${code}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người yêu cầu xoá khai báo bản quyền ca khúc <b>${esc(row.song_title)}</b> để khai báo lại. Mã xác nhận:</p><p style="font-size:30px;font-weight:800;letter-spacing:6px">${code}</p><p>Lý do được ghi: ${esc(reason)}</p><p>Mã có hiệu lực 10 phút. Nếu không phải bạn, hãy bỏ qua email này — khai báo cũ vẫn được giữ.</p></div>` }); }
+    try { await sendMailDemoAware(mail, demo, { to: typed, subject: `VIEENT — Mã xác nhận xoá khai báo bản quyền: ${code}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Có người yêu cầu xoá khai báo bản quyền ca khúc <b>${esc(row.song_title)}</b> để khai báo lại. Mã xác nhận:</p><p style="font-size:30px;font-weight:800;letter-spacing:6px">${code}</p><p>Lý do được ghi: ${esc(reason)}</p><p>Mã có hiệu lực 10 phút. Nếu không phải bạn, hãy bỏ qua email này — khai báo cũ vẫn được giữ.</p></div>` }); }
     catch (e) { console.error("[rights-declaration] old code mail failed:", e.message); return fail("Không gửi được email mã xác nhận. Vui lòng thử lại.", 502); }
     await log("delete_requested", { reason, actor: staffActor(staff), detail: { to: maskEmail(typed), alt: typed !== to.toLowerCase(), ...(staff ? { internal: true, profile_id: staff.id } : {}) } });
     return ok({ challenge, masked: maskEmail(typed) });
@@ -200,6 +208,7 @@ async function dupStep(request, body, ip) {
 }
 
 async function otpStep(request, body, ip) {
+  const demo = isDemoRequest(request);
   const v = cleanDeclaration(body.form);
   if (!v.ok) return fail(v.error, 400);
   const d = v.data;
@@ -212,8 +221,8 @@ async function otpStep(request, body, ip) {
     await addHit("rd-otp:" + ip); await addHit("rd-otp-e:" + email);
     const { challenge, code } = newChallenge(email);
     try {
-      await mail.transport.sendMail({
-        from: mail.from, replyTo: mail.replyTo, to: d.contact_email, subject: `VIEENT — Mã xác nhận khai báo bản quyền: ${code}`,
+      await sendMailDemoAware(mail, demo, {
+        to: d.contact_email, subject: `VIEENT — Mã xác nhận khai báo bản quyền: ${code}`,
         html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Mã xác nhận của bạn để gửi khai báo bản quyền ca khúc <b>${esc(d.song_title)}</b>:</p><p style="font-size:30px;font-weight:800;letter-spacing:6px">${code}</p><p>Mã có hiệu lực trong 10 phút. Nếu bạn không thực hiện khai báo này, hãy bỏ qua email.</p></div>`,
       });
     } catch (e) { console.error("[rights-declaration] code mail failed:", e.message); return fail("Không gửi được email mã xác nhận. Vui lòng kiểm tra địa chỉ email và thử lại.", 502); }
@@ -253,6 +262,7 @@ async function otpStep(request, body, ip) {
 export async function POST(request) {
   if (!supabaseAdmin) return NextResponse.json({ error: "Server not configured." }, { status: 500, headers: noStore });
   const ip = clientIp(request);
+  const demo = isDemoRequest(request);
   if (await countHits("rd-post:" + ip) >= 8 || await countHits("rd-post:all") >= 300) return NextResponse.json({ error: "Quá nhiều lượt gửi. Vui lòng thử lại sau 10 phút." }, { status: 429, headers: noStore });
   let body = {};
   try { body = await request.json(); } catch (e) { return NextResponse.json({ error: "Dữ liệu không hợp lệ." }, { status: 400, headers: noStore }); }
@@ -261,6 +271,7 @@ export async function POST(request) {
   if (["copy", "view", "old_code", "old_verify"].includes(body.action)) return dupStep(request, body, ip);   // Round 645
   // No token = the one public link: the declaration is saved unlinked and AR picks the product when confirming.
   let rel = null;
+  if (body.token && demo) return NextResponse.json({ error: "Bản demo chỉ dùng form trống (không gắn link sản phẩm thật)." }, { status: 400, headers: noStore });
   if (body.token) {
     const id = readRightsToken(body.token);
     rel = id ? await loadRelease(id) : null;
@@ -285,7 +296,7 @@ export async function POST(request) {
   await addHit("rd-post:" + ip); await addHit("rd-post:all");
 
   // Round 645 — same song (title + performer ignoring accents / case / symbols / look-alike letters)
-  const tk = textKey(d.song_title), ak = artistKeyOf(d.performer), song_key = `${tk}|${ak}`;
+  const tk = textKey(d.song_title), ak = artistKeyOf(d.performer), song_key = `${demo ? "demo|" : ""}${tk}|${ak}`;
   const reason = String(body.change_reason || "").trim().slice(0, 500);
   let replaced = null;
   if (body.replaceToken) {
@@ -293,12 +304,12 @@ export async function POST(request) {
     if (!rt || rt.x < Date.now()) return fail("Phiên xác nhận xoá khai báo cũ đã hết hạn. Vui lòng làm lại bước xác nhận.", 400);
     if (rt.tk !== tk || rt.ak !== ak) return fail("Khai báo mới phải cùng tên bài hát và nghệ sĩ với khai báo cũ.", 400);
     const { data: o } = await supabaseAdmin.from("rights_declarations").select("*").eq("id", rt.id).maybeSingle();
-    if (o && ["pending", "confirmed"].includes(o.status)) replaced = { ...o, replace_reason: rt.reason };
+    if (o && ["pending", "confirmed"].includes(o.status) && isDemoVA(o.verify_audit) === demo) replaced = { ...o, replace_reason: rt.reason };
     if (replaced && reason.length < 5) return fail("Vui lòng nhập lý do thay đổi (ít nhất 5 ký tự).", 400);
   }
   if (!replaced && tk.length >= 2) {   // the form hides the rest when a duplicate is found; this stops anyone skipping that
     let dup = null;
-    try { const { data } = await supabaseAdmin.from("rights_declarations").select("id").eq("title_key", tk).eq("artist_key", ak).in("status", ["pending", "confirmed"]).limit(1); dup = data?.[0] || null; } catch (e) { /* SQL not run yet */ }
+    try { const { data } = await scopeDemo(supabaseAdmin.from("rights_declarations").select("id").eq("title_key", tk).eq("artist_key", ak).in("status", ["pending", "confirmed"]), demo).limit(1); dup = data?.[0] || null; } catch (e) { /* SQL not run yet */ }
     if (dup) return NextResponse.json({ error: "Bài hát này đã được khai báo. Vui lòng tải lại trang và chọn xoá khai báo cũ hoặc xem lại bản đã khai báo.", declared: true }, { status: 409, headers: noStore });
   }
 
@@ -344,7 +355,7 @@ export async function POST(request) {
     const isPdf = buf.length > 100 && buf.length <= MAX_PDF && buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46;
     const url = clean(process.env.DRIVE_WEBHOOK_URL || process.env.HALLOWEEN_DRIVE_WEBHOOK_URL);
     const secret = clean(process.env.DRIVE_SECRET || process.env.HALLOWEEN_DRIVE_SECRET);
-    if (isPdf && url && secret) {
+    if (isPdf && url && secret && !demo) {   // Round 858 — demo: the PDFs are only e-mailed, nothing goes to the real "rights-declarations" folder
       const ascii = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
       const filename = `KhaiBao_${ascii(rel?.did) || "public"}_${ascii(d.song_title) || "song"}_${Date.now()}.pdf`;
       // Round 814 — the two PDFs go to Drive AT THE SAME TIME and the product-folder copies too (was one after the other: up to 22+22+25+25 s, past the 30 s limit -> 504 on replace)
@@ -384,7 +395,7 @@ export async function POST(request) {
     owned: d.owned, licensed: d.licensed, licensed_until: d.licensed_until, contact_email: d.contact_email || null, proof: d.proof || null, platforms: d.platforms || null, platforms_note: d.platforms_note || null,
     term: d.term, term_note: d.term_note || null, signer_name: d.signer_name, signer_role: d.signer_role || null, pdf_url: null, ...(infoDraft ? { info: infoDraft } : {}),
     title_key: tk, artist_key: ak, change_reason: replaced ? reason : null,
-    verify_audit: (({ x, ...rest }) => ({ ...rest, submit_ip: ip, submit_at: new Date().toISOString() }))(au),
+    verify_audit: (({ x, ...rest }) => ({ ...rest, submit_ip: ip, submit_at: new Date().toISOString(), ...(demo ? { _demo: true } : {}) }))(au),
     pdf_sha256: b64 ? sha256Hex(Buffer.from(b64, "base64")) : null, consent_at: au.consent_at,
   };
   let { error } = await supabaseAdmin.from("rights_declarations").insert(row);
@@ -409,7 +420,7 @@ export async function POST(request) {
   }
   // Round 645 — the old declaration is kept (status "superseded", never deleted); the song's ticket is created or REOPENED; everything is logged
   if (replaced) await supabaseAdmin.from("rights_declarations").update({ status: "superseded", replaced_by: id, replace_reason: replaced.replace_reason || null }).eq("id", replaced.id);
-  const tkt = await ensureRightsTicket(supabaseAdmin, { id, song_key, song_title: d.song_title, performer: d.performer, signer_name: d.signer_name, release_id: rel?.id || null });
+  const tkt = demo ? null : await ensureRightsTicket(supabaseAdmin, { id, song_key, song_title: d.song_title, performer: d.performer, signer_name: d.signer_name, release_id: rel?.id || null });
   await logRights(supabaseAdmin, { song_key, declaration_id: id, ticket_id: tkt?.id, action: replaced ? "replaced" : "declared", reason: replaced ? reason : null, ip, detail: { old_id: replaced?.id || null, old_email: replaced?.contact_email ? maskEmail(replaced.contact_email) : null, new_email: maskEmail(d.contact_email), ticket_reopened: !!tkt?.reopened } });
   // optional: email the SAME pdf to the address the submitter typed (one recipient, fixed template). No email / failure -> the page downloads it.
   // Round 640: Drive upload and email now run AT THE SAME TIME (was one after the other) -> the submit waits for the slower one only.
@@ -425,15 +436,15 @@ export async function POST(request) {
     const lang = au?.agreements?.form_lang;
     const { subject, html } = buildRightsMailCurrent(lang, { d: { ...d, id }, replaced, reason, needsHolder, origin: siteOrigin(request) });
     try {
-      await mail.transport.sendMail({
-        from: mail.from, replyTo: cc.length ? cc.join(", ") : mail.replyTo, to, ...(d.contact_email && cc.length ? { cc: cc.join(", ") } : {}), subject, html,
+      await sendMailDemoAware(mail, demo, {
+        replyTo: cc.length ? cc.join(", ") : mail.replyTo, to, ...(d.contact_email && cc.length ? { cc: cc.join(", ") } : {}), subject, html,
         attachments: [...(b64 ? [{ filename: "Khai-bao-ban-quyen.pdf", content: Buffer.from(b64, "base64"), contentType: "application/pdf" }] : []), ...(ib64 ? [{ filename: infoAttachName(rel?.did, d.song_title, d.performer), content: Buffer.from(ib64, "base64"), contentType: "application/pdf" }] : [])],
       });
       return true;
     } catch (e) { console.error("[rights-declaration] mail failed:", e.message); mailFail = { to, error: String(e.message || e).slice(0, 300) }; return false; }
   };
   const sendHolder = async () => {   // the right holder gets their private confirmation link
-    if (!(needsHolder && sign.provider === "inhouse")) return null;
+    if (demo || !(needsHolder && sign.provider === "inhouse")) return null;   // Round 858 — demo: no holder mail yet
     const m = rightsMailer();
     if (!m) return false;
     try { await sendHolderMail(m, { ...row, id }, makeHolderLink(siteOrigin(request), id)); return true; } catch (e) { console.error("[rights-declaration] holder mail failed:", e.message); return false; }
@@ -443,7 +454,7 @@ export async function POST(request) {
     const m = rightsMailer();
     if (!m) return false;
     try {
-      await m.transport.sendMail({ from: m.from, replyTo: m.replyTo, to: replaced.contact_email, subject: `VIEENT — Khai báo bản quyền "${d.song_title}" đã được thay bằng khai báo mới`.slice(0, 150),
+      await sendMailDemoAware(m, demo, { to: replaced.contact_email, subject: `VIEENT — Khai báo bản quyền "${d.song_title}" đã được thay bằng khai báo mới`.slice(0, 150),
         html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Khai báo bản quyền của bạn cho ca khúc <b>${esc(d.song_title)}</b> đã được thay bằng một khai báo mới (gửi từ email ${esc(maskEmail(d.contact_email))}).</p><p>Lý do được ghi: ${esc(reason)}</p><p>Nếu không phải bạn thực hiện, vui lòng liên hệ VIEENT (AR) ngay.</p></div>` });
       return true;
     } catch (e) { console.error("[rights-declaration] old-email notice failed:", e.message); return false; }
@@ -453,7 +464,7 @@ export async function POST(request) {
   const docsP = (info && rel) ? uploadP.catch(() => null).then(() => ensureInfoDocs(supabaseAdmin, rel.id, { force: true, timeoutMs: 15000 })).catch((e) => ({ ok: false, error: e.message })) : Promise.resolve(null);
   // Round 781 — Drive links the partner typed are copied into the submission folder; other hosts are flagged in the Telegram notice (download by hand)
   const linkP = (async () => {
-    if (!info) return null;
+    if (!info || demo) return null;
     try {
       let target = null;
       if (rel) { const p = await resolveReleasePath(supabaseAdmin, rel.id); if (p?.ok) target = p.path; }
@@ -468,7 +479,7 @@ export async function POST(request) {
   if (Object.keys(upd).length) await supabaseAdmin.from("rights_declarations").update(upd).eq("id", id);
   try {   // Round 727: Excel log row + Friday message in the AR group topic (best effort)
     await logAndNotifyDeclaration({
-      id, title: d.song_title, performer: d.performer, composer: d.composer, type: info?.release_type || rel?.single_album_ep || "", releaseDate: info?.release_date || rel?.release_date || "",
+      demo, id, title: d.song_title, performer: d.performer, composer: d.composer, type: info?.release_type || rel?.single_album_ep || "", releaseDate: info?.release_date || rel?.release_date || "",
       label: info?.label || "", sender: d.signer_name, role: d.signer_role || "", email: d.contact_email || "", owned: logRightsText(d.owned), licensed: logRightsText(d.licensed, d.licensed_until), proof: d.proof || "", replaced: replaced ? "có" : "",
       pdfUrl: pdfUrl || "", infoPdfUrl: infoPdfUrl || "", folderUrl: rel?.drive_link || "", inboxKey: inboxKey || "", did: rel?.did || "", linkLines: linkNoticeLines(linkRes),
       agreed: (() => { const a = au?.agreements; if (!a) return ""; const y = (v) => (v ? "có" : "KHÔNG"); return `thiết bị: ${y(a.consent)}; cam kết: ${y(a.truth)}; điều khoản: ${y(a.terms)}; quy định AI: ${y(a.ai_policy)}${a.form_lang ? " | " + a.form_lang : ""}`; })(),

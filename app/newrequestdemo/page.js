@@ -18,6 +18,7 @@ export default function NewRequestPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [locked, setLocked] = useState(false);   // Round 847 — opened from /VIEENTforartists with ?kind=…: one request type, own page (no type picker)
+  const [pickSet, setPickSet] = useState(null);   // Round 859 — ?kinds=a,b,c : a picker on top limited to these request types, the form below follows the pick
   const [editing, setEditing] = useState(null);   // Round 851 — { code, email } while the partner edits a request already sent (from /newrequest/edit)
   const [dup, setDup] = useState(null);           // Round 851 — { code, status, editable } when the server found the same request still open
   const [inboxKey, setInboxKey] = useState("");   // Round 832 — upload session for the optional proof file (Drive _INBOX/<key>)
@@ -25,6 +26,7 @@ export default function NewRequestPage() {
   useEffect(() => {
     const c = getCarry(); if (c) setF((o) => ({ ...o, label: c.label || "", sender_name: c.sender_name || "", sender_role: c.sender_role || "", contact_email: c.contact_email || "" }));
     try { const k = new URLSearchParams(window.location.search).get("kind"); if (k && REQUEST_KINDS[k]) { setF((o) => ({ ...o, kind: k })); setLocked(true); } } catch { /* ignore */ }
+    try { const sp = new URLSearchParams(window.location.search); const arr = String(sp.get("kinds") || "").split(",").filter((x) => REQUEST_KINDS[x]); if (arr.length && !sp.get("kind")) { setPickSet(arr); setF((o) => ({ ...o, kind: o.kind || arr[0] })); } } catch { /* ignore */ }
     try {
       if (new URLSearchParams(window.location.search).get("edit") === "1") {
         const e = JSON.parse(sessionStorage.getItem("rq_edit_demo") || "null");
@@ -72,7 +74,18 @@ export default function NewRequestPage() {
       <h1 style={{ fontSize: 28, margin: "14px 0 4px", lineHeight: 1.15, color: OR }}>{locked && K ? L(K.vi) : L("Gửi yêu cầu cho VIEENT")}</h1>
       <p style={{ color: "#555", marginTop: 0 }}>{locked && K ? L(K.sub) : L("Chọn loại yêu cầu. Bộ phận AR sẽ kiểm tra và phản hồi qua email.")}</p>
       {locked && <p style={{ margin: "0 0 12px", fontSize: 13.5 }}><a href="/VIEENTforartists" style={{ color: OR, fontWeight: 800 }}>{L("← Chọn việc khác")}</a> · <a href="/newrequestdemo" style={{ color: "#555" }}>{L("Xem tất cả loại yêu cầu")}</a></p>}
-      {!locked && REQUEST_GROUPS.map((g) => (
+      {pickSet && !locked && (
+        <>
+          <p style={{ margin: "0 0 10px", fontSize: 13.5 }}><a href="/VIEENTforartists" style={{ color: OR, fontWeight: 800 }}>{L("← Chọn việc khác")}</a></p>
+          <div role="tablist" aria-label={L("Loại yêu cầu")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, margin: "0 0 14px" }}>
+            {pickSet.map((key) => { const v = REQUEST_KINDS[key], on = k === key; return (
+              <button key={key} type="button" role="tab" aria-selected={on} onClick={() => { set("kind", key); setErr(""); }} style={{ textAlign: "left", cursor: "pointer", fontFamily: "inherit", padding: "12px 14px", borderRadius: 14, border: `2px solid ${on ? OR : "#ddd"}`, background: on ? "#fff4ea" : "#fff" }}>
+                <div style={{ fontSize: 15.5, fontWeight: 800, color: on ? OR : "#222" }}>{L(v.vi)}</div>
+                <div style={{ fontSize: 12.5, color: "#555", marginTop: 3 }}>{L(v.sub)}</div>
+              </button>); })}
+          </div>
+        </>)}
+      {!locked && !pickSet && REQUEST_GROUPS.map((g) => (
         <div key={g} style={{ margin: "0 0 10px" }}>
           <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 0.6, color: "#777", margin: "0 0 6px" }}>{L(g).toUpperCase()}</div>
           <div role="radiogroup" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

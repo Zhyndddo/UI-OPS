@@ -125,7 +125,7 @@ export async function GET(request) {
   if (q.get("counts")) {   // Round 810 — numbers for the ticket tabs and the dashboard chips: still to do, rejected and waiting, archived (rejected, no action for 30 days)
     const heldIds = await heldReleaseIds(supabaseAdmin);   // Round 818 — products on hold are not counted
     const [pd, ip, rs, is, ps] = await Promise.all([
-      supabaseAdmin.from("rights_declarations").select("id, release_id").eq("status", "pending").limit(5000),
+      supabaseAdmin.from("rights_declarations").select("id, release_id, verify_audit").eq("status", "pending").limit(5000),
       supabaseAdmin.from("release_info_forms").select("id, release_id").eq("status", "submitted").limit(5000),
       rightsRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
       infoRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
@@ -135,7 +135,7 @@ export async function GET(request) {
     const phaiSinh = { pending: psRows.filter((x) => x.status === "new").length, rejected: psRows.filter((x) => x.status === "rejected" && new Date(x.handled_at || x.created_at).getTime() >= psCut).length, archived: psRows.filter((x) => x.status === "rejected" && new Date(x.handled_at || x.created_at).getTime() < psCut).length };
     // Round 830 — ONE "Sản phẩm mới" number: a product that has both a declaration and an info form counts once
     const keySet = (...lists) => new Set(lists.flat()).size;
-    const pdRows = dropHeld(pd.data, heldIds), ipRows = dropHeld(ip.data, heldIds);
+    const pdRows = dropHeld((pd.data || []).filter((x) => !x.verify_audit?._demo), heldIds)   /* Round 858 — demo declarations are not counted */, ipRows = dropHeld(ip.data, heldIds);
     const merged = {
       pending: keySet(pdRows.map((x) => x.release_id || "d:" + x.id), ipRows.map((x) => x.release_id || "i:" + x.id)),
       rejected: keySet(rs.activeKeys || [], is.activeKeys || []),
@@ -143,7 +143,7 @@ export async function GET(request) {
     };
     let requests = null;   // Round 832 — public /newrequest inbox: how many are still "new" (null when the table does not exist yet)
     try { const rq = await supabaseAdmin.from("request_submissions").select("id", { count: "exact", head: true }).eq("status", "new"); if (!rq.error) requests = { pending: rq.count || 0 }; } catch { /* table missing */ }
-    return NextResponse.json({ merged, phaiSinh, requests, rights: { pending: dropHeld(pd.data, heldIds).length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
+    return NextResponse.json({ merged, phaiSinh, requests, rights: { pending: pdRows.length, rejected: rs.active.length, archived: rs.archived.length }, info: { pending: dropHeld(ip.data, heldIds).length, rejected: is.active.length, archived: is.archived.length } }, { headers: noStore });
   }
   const list = q.get("list") || "pending";
   const text = (q.get("q") || "").trim().replace(/[%,()]/g, " ").slice(0, 80);
@@ -164,6 +164,7 @@ export async function GET(request) {
   }
   let { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
+  { const wantDemo = q.get("demo") === "1"; data = (data || []).filter((r) => !!r.verify_audit?._demo === wantDemo); }   // Round 858 — /newprojectdemo declarations are hidden from the real inbox (?demo=1 shows only them)
   if (!focusOne) data = dropHeld(data, await heldReleaseIds(supabaseAdmin));   // Round 818 — a product on hold takes its declarations out of the list (a deep link by id still opens)
   if (rejSplit) { const sp = await rightsRejectedSplit(supabaseAdmin); const keep = new Set(list === "archived" ? sp.archived : sp.active); data = (data || []).filter((r) => keep.has(r.id)).slice(0, 200); }
   const ids = [...new Set((data || []).map((r) => r.release_id).filter(Boolean))];
@@ -291,6 +292,7 @@ export async function POST(request) {
   }
   const { data: row } = await supabaseAdmin.from("rights_declarations").select("*").eq("id", body.id).maybeSingle();
   if (!row) return NextResponse.json({ error: "Declaration not found." }, { status: 404, headers: noStore });
+  if (row.verify_audit?._demo) return NextResponse.json({ error: "Đây là phiếu DEMO (trang /newprojectdemo) — không xử lý trong hộp thư thật." }, { status: 400, headers: noStore });
 
   const song_key = `${row.title_key ?? textKey(row.song_title)}|${row.artist_key ?? artistKeyOf(row.performer)}`;
   const lg = (action, extra = {}) => logRights(supabaseAdmin, { song_key, declaration_id: row.id, ticket_id: row.ticket_id, action, actor: me.name || me.id, ...extra });
