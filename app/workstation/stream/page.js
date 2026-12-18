@@ -101,6 +101,29 @@ export default function StreamWorkstation() {
     load();
   }, []);
 
+  // Round 862 — there is no live sync: a page opened earlier kept showing empty boxes after a colleague typed numbers (nothing was lost, the page was just stale).
+  // When the tab comes back into view (and nobody is typing in a box), re-read the numbers of the releases already loaded, at most once per 15 s.
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let last = Date.now();
+    async function refresh() {
+      if (document.visibilityState !== "visible" || Date.now() - last < 15000) return;
+      const ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      const ids = [...loadedReleaseIdsRef.current];
+      if (!ids.length) return;
+      last = Date.now();
+      for (let i = 0; i < ids.length; i += 150) {
+        const { data } = await supabase.from("release_stream_metrics").select("*").in("release_id", ids.slice(i, i + 150));
+        if (data?.length) setMetricsByRelease((prev) => { const next = { ...prev }; data.forEach((m) => { next[m.release_id] = m; }); return next; });
+      }
+      await loadTrackRows(ids.slice(0, 300));
+    }
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function load() {
     setLoading(true);
     // Round 60 — fetchAllRows instead of a plain select(): whole-table
@@ -270,7 +293,9 @@ export default function StreamWorkstation() {
     } else {
       setMetricsByRelease((prev) => ({ ...prev, [row.release_id]: { ...prev[row.release_id], ...patch } }));
     }
-    await supabase.from("release_stream_metrics").update(patch).eq("id", row.id);
+    // Round 862 — the result used to be ignored: a refused / zero-row save (permission, deleted row) looked saved on the screen and was gone for everyone else
+    const { data: saved, error: saveErr } = await supabase.from("release_stream_metrics").update(patch).eq("id", row.id).select("id");
+    if (saveErr || !saved || !saved.length) window.alert(`Không lưu được số ${field} — ${saveErr ? saveErr.message : "không có dòng nào được cập nhật (có thể thiếu quyền ghi hoặc dòng đã bị thay)"}. Hãy tải lại trang và nhập lại; nếu vẫn lỗi, báo AR/IT.`);
   }
 
   async function addSupplement() {
@@ -713,6 +738,7 @@ function StreamTable({ rows: rawRows, onUpdate, onRemove, onLink, manual, picAss
                     </span>
                   ) : (
                   <NumberInput
+                    key={`${row.metrics.id || ""}:${row.metrics[key] || ""}`}   // Round 862 — the box is uncontrolled: remount when the stored number changes (e.g. refreshed after a colleague typed) so it shows it
                     className={styles.input}
                     style={{ padding: "3px 6px", fontSize: 11, width: 80 }}
                     defaultValue={row.metrics[key] || ""}

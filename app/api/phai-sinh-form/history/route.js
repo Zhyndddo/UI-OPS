@@ -31,7 +31,7 @@ export async function POST(request) {
       const state = x?.st === "ticket" || (!x && r.status === "ticket") ? "ticket" : x?.st === "rejected" || (!x && r.status === "rejected") ? "rejected" : "waiting";
       return { title: t.ten_bai, version: t.version, state, reason: state === "rejected" ? (x?.reason || r.reject_reason || "") : "" };
     });
-    return { code: refCode(r.id), created_at: r.created_at, status: r.status, batch_type: p.batch_type || "song", count: rows.length, rows: rows.slice(0, 200) };
+    return { code: refCode(r.id), created_at: r.created_at, status: r.status, editable: r.status === "new", batch_type: p.batch_type || "song", count: rows.length, rows: rows.slice(0, 200) };
   });
   return NextResponse.json({ items }, { headers: noStore });
 }

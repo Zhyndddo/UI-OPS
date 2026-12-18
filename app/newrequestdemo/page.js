@@ -73,10 +73,10 @@ export default function NewRequestPage() {
       <b style={{ letterSpacing: 1 }}>VIEENT</b>
       <h1 style={{ fontSize: 28, margin: "14px 0 4px", lineHeight: 1.15, color: OR }}>{locked && K ? L(K.vi) : L("Gửi yêu cầu cho VIEENT")}</h1>
       <p style={{ color: "#555", marginTop: 0 }}>{locked && K ? L(K.sub) : L("Chọn loại yêu cầu. Bộ phận AR sẽ kiểm tra và phản hồi qua email.")}</p>
-      {locked && <p style={{ margin: "0 0 12px", fontSize: 13.5 }}><a href="/VIEENTforartists" style={{ color: OR, fontWeight: 800 }}>{L("← Chọn việc khác")}</a> · <a href="/newrequestdemo" style={{ color: "#555" }}>{L("Xem tất cả loại yêu cầu")}</a></p>}
+      {locked && <p style={{ margin: "0 0 12px", fontSize: 13.5 }}><a href="/VIEENTforartistsdemo" style={{ color: OR, fontWeight: 800 }}>{L("← Chọn việc khác")}</a> · <a href="/newrequestdemo" style={{ color: "#555" }}>{L("Xem tất cả loại yêu cầu")}</a></p>}
       {pickSet && !locked && (
         <>
-          <p style={{ margin: "0 0 10px", fontSize: 13.5 }}><a href="/VIEENTforartists" style={{ color: OR, fontWeight: 800 }}>{L("← Chọn việc khác")}</a></p>
+          <p style={{ margin: "0 0 10px", fontSize: 13.5 }}><a href="/VIEENTforartistsdemo" style={{ color: OR, fontWeight: 800 }}>{L("← Chọn việc khác")}</a></p>
           <div role="tablist" aria-label={L("Loại yêu cầu")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, margin: "0 0 14px" }}>
             {pickSet.map((key) => { const v = REQUEST_KINDS[key], on = k === key; return (
               <button key={key} type="button" role="tab" aria-selected={on} onClick={() => { set("kind", key); setErr(""); }} style={{ textAlign: "left", cursor: "pointer", fontFamily: "inherit", padding: "12px 14px", borderRadius: 14, border: `2px solid ${on ? OR : "#ddd"}`, background: on ? "#fff4ea" : "#fff" }}>

@@ -36,6 +36,11 @@ export async function POST(request) {
   if (!row) return NextResponse.json({ found: false }, { headers: noStore });   // same answer for no such code / wrong e-mail
   const demo = isDemoRow(row);   // Round 854 — a demo form can only be opened from the demo page (and the other way round), so a real form can never be flagged by mistake
   if (isDemoRequest(request) !== demo) return NextResponse.json({ found: false }, { headers: noStore });
+  // Round 861 — "clone": hand the answers of ANY of this sender's forms (whatever its status) back so a NEW form can start from them (same code + e-mail check)
+  if (b.action === "clone") {
+    const form = Object.fromEntries(Object.entries(row.payload || {}).filter(([k]) => !k.startsWith("_") && k !== "inbox_key" && k !== "parent"));
+    return NextResponse.json({ found: true, locked: false, clone: true, form }, { headers: noStore });
+  }
   if (row.status !== "new") return NextResponse.json({ found: true, locked: true, message: row.status === "rejected" ? "Form này đã được AR xử lý (không được chấp nhận), không sửa được." : "AR đã tiếp nhận form này nên không sửa trực tiếp được. Hãy trả lời email của VIEENT kèm mã " + code + " để bổ sung." }, { headers: noStore });
 
   if (b.action === "load") {
