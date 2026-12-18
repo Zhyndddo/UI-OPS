@@ -3,7 +3,7 @@
 //   POST { inboxKey, action:"init", field, filename, mimeType, size } -> { uploadUrl, name }
 //   POST { inboxKey, action:"finalize", field, name, size, fileId? }  -> { file:{ id, name, size, url } }
 import { NextResponse } from "next/server";
-import { callDrive } from "../../../../lib/releaseDriveFolder";
+import { isDemoRequest, callDriveDemoAware } from "../../../../lib/demoMode";
 import { countHits, addHit, clientIp } from "../../../../lib/eventRateLimit";
 
 export const maxDuration = 60;
@@ -33,6 +33,7 @@ export async function POST(request) {
   if (await countHits("ri-inbox:" + ip) >= 25 || await countHits("ri-inbox:all") >= 600) return bad("Quá nhiều lượt tải lên. Thử lại sau ít phút.", 429);
   let b = null; try { b = await request.json(); } catch { /* below */ }
   const key = String(b?.inboxKey || "");
+  const demo = isDemoRequest(request) || b?.demo === true;   // Round 854 — the demo copies upload under the _DEMO TEST folder (Apps Script v19)
   if (!/^[a-f0-9]{16,40}$/.test(key)) return bad("Phiên tải lên không hợp lệ. Vui lòng tải lại trang.");
   const sub = subFor(String(b?.field || ""));
   if (!sub) return bad("Ô tải lên không hợp lệ.");
@@ -44,12 +45,12 @@ export async function POST(request) {
     const name = safeName(b.filename);
     if (BLOCKED_EXT.has((name.split(".").pop() || "").toLowerCase())) return bad("Loại file này không được phép.");
     const fileName = name;   // Apps Script v10 makes it unique in the folder and returns the final name
-    const j = await callDrive({ action: "inboxUploadInit", inboxKey: key, sub, fileName, mimeType: String(b.mimeType || "application/octet-stream").slice(0, 100), size, origin: request.headers.get("origin") || "" }, 30000);
+    const j = await callDriveDemoAware(demo, { action: "inboxUploadInit", inboxKey: key, sub, fileName, mimeType: String(b.mimeType || "application/octet-stream").slice(0, 100), size, origin: request.headers.get("origin") || "" }, 30000);
     if (!j.ok) return bad(j.error || "Drive từ chối. Vui lòng thử lại.", 502);
     return NextResponse.json({ uploadUrl: j.uploadUrl, name: j.name || fileName }, { headers: noStore });
   }
   if (b.action === "finalize") {
-    const j = await callDrive({ action: "inboxUploadFinalize", inboxKey: key, fileName: String(b.name || ""), size: Number(b.size) || 0, fileId: b.fileId ? String(b.fileId) : "" }, 30000);
+    const j = await callDriveDemoAware(demo, { action: "inboxUploadFinalize", inboxKey: key, fileName: String(b.name || ""), size: Number(b.size) || 0, fileId: b.fileId ? String(b.fileId) : "" }, 30000);
     if (!j.ok) return bad(j.error || "Không xác nhận được file.", 502);
     return NextResponse.json({ file: { id: j.id, name: j.name, size: j.size, url: j.url } }, { headers: noStore });
   }

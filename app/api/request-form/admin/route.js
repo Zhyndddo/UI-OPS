@@ -4,6 +4,7 @@ import { supabaseAdmin, getCallerProfile } from "../../../../lib/supabaseAdmin";
 import { requestCode, requestTitle, requestStatusUrl, REQUEST_KINDS, buildRequestTicketData, needsDidLookup } from "../../../../lib/requestForm";
 import { rightsMailer } from "../../../../lib/mailer";
 import { notifyArGroup, eh } from "../../../../lib/phaiSinhNotify";
+import { isDemoRow, sendMailDemoAware } from "../../../../lib/demoMode";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -23,8 +24,12 @@ export async function GET(request) {
   if (["new", "ticket", "rejected"].includes(st)) q = q.eq("status", st);
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
-  const { count } = await supabaseAdmin.from("request_submissions").select("id", { count: "exact", head: true }).eq("status", "new");
-  return NextResponse.json({ rows: (data || []).map((r) => ({ ...r, code: requestCode(r.id) })), newCount: count || 0 }, { headers: noStore });
+  let { count } = await supabaseAdmin.from("request_submissions").select("id", { count: "exact", head: true }).eq("status", "new");
+  // Round 854 — rows sent from the /newrequestdemo copy are hidden from the real AR inbox (and from its "new" counter); ?demo=1 shows ONLY them.
+  const onlyDemo = new URL(request.url).searchParams.get("demo") === "1";
+  try { const { count: dn } = await supabaseAdmin.from("request_submissions").select("id", { count: "exact", head: true }).eq("status", "new").contains("payload", { _demo: true }); count = Math.max(0, (count || 0) - (dn || 0)); } catch { /* counter only */ }
+  const rows = (data || []).filter((r) => (onlyDemo ? isDemoRow(r) : !isDemoRow(r)));
+  return NextResponse.json({ rows: rows.map((r) => ({ ...r, code: requestCode(r.id) })), newCount: count || 0 }, { headers: noStore });
 }
 
 export async function POST(request) {
@@ -37,6 +42,7 @@ export async function POST(request) {
   if (!UUID.test(id)) return NextResponse.json({ error: "Bad id." }, { status: 400, headers: noStore });
   const { data: sub } = await supabaseAdmin.from("request_submissions").select("*").eq("id", id).maybeSingle();
   if (!sub) return NextResponse.json({ error: "Không tìm thấy yêu cầu." }, { status: 404, headers: noStore });
+  if (isDemoRow(sub) && body.action === "convert") return NextResponse.json({ error: "Đây là yêu cầu thử (demo) từ /newrequestdemo — không chuyển thành ticket thật." }, { status: 400, headers: noStore });
   const p = sub.payload || {}, now = new Date().toISOString(), code = requestCode(id);
 
   if (body.action === "reopen") {
@@ -48,7 +54,7 @@ export async function POST(request) {
     await supabaseAdmin.from("request_submissions").update({ status: "rejected", reject_reason: reason || null, handled_by: me.name || me.email, handled_at: now }).eq("id", id).neq("status", "ticket");
     let emailed = false; const m = rightsMailer();
     if (m && sub.contact_email) {
-      try { await m.transport.sendMail({ from: m.from, replyTo: m.replyTo, to: sub.contact_email, subject: `VIEENT — Yêu cầu ${code} chưa được chấp nhận`, html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>Yêu cầu <b>${eh(requestTitle(p))}</b> (mã ${code}) chưa thể xử lý.${reason ? `<br><b>Lý do:</b> ${eh(reason)}` : ""}</p><p>Bạn có thể gửi lại yêu cầu đã chỉnh sửa tại cùng đường link form.</p><p>Xem tình trạng: <a href="${requestStatusUrl(process.env.NEXT_PUBLIC_SITE_URL || "https://internal.vieent.com", code)}">${code}</a></p></div>` }); emailed = true; }
+      try { await sendMailDemoAware(m, isDemoRow(sub), { to: sub.contact_email, subject: `VIEENT — Yêu cầu ${code} chưa được chấp nhận`, html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>Yêu cầu <b>${eh(requestTitle(p))}</b> (mã ${code}) chưa thể xử lý.${reason ? `<br><b>Lý do:</b> ${eh(reason)}` : ""}</p><p>Bạn có thể gửi lại yêu cầu đã chỉnh sửa tại cùng đường link form.</p><p>Xem tình trạng: <a href="${requestStatusUrl(process.env.NEXT_PUBLIC_SITE_URL || "https://internal.vieent.com", code)}">${code}</a></p></div>` }); emailed = true; }
       catch (e) { console.error("[request reject mail]", e.message); }
     }
     return NextResponse.json({ ok: true, emailed }, { headers: noStore });
@@ -70,7 +76,7 @@ export async function POST(request) {
   const { data: claimed } = await supabaseAdmin.from("request_submissions").update({ status: "ticket", handled_by: me.name || me.email, handled_at: now }).eq("id", id).neq("status", "ticket").select("id");
   if (!claimed?.length) return NextResponse.json({ error: "Yêu cầu này vừa được người khác tạo ticket rồi." }, { status: 409, headers: noStore });
   const undoClaim = () => supabaseAdmin.from("request_submissions").update({ status: sub.status, handled_by: sub.handled_by || null, handled_at: sub.handled_at || null }).eq("id", id);
-  const { data: created, error } = await supabaseAdmin.from("tickets").insert({ tab_id: tab.id, data, status: tab.default_status, status_log: { [tab.default_status]: now }, requester_segment: null, requester_name: `${p.sender_name} (form công khai)`, requester_profile_id: null, pic_profile_id: me.id, pic_profile_ids: [me.id] }).select("id").single();
+  const { data: created, error } = await supabaseAdmin.from("tickets").insert({ tab_id: tab.id, data: { ...data, formCode: code }, status: tab.default_status, status_log: { [tab.default_status]: now }, requester_segment: null, requester_name: `${p.sender_name} (form công khai)`, requester_profile_id: null, pic_profile_id: me.id, pic_profile_ids: [me.id] }).select("id").single();
   if (error || !created) { await undoClaim().then(() => {}, () => {}); return NextResponse.json({ error: `Không tạo được ticket: ${error?.message || "unknown"}` }, { status: 500, headers: noStore }); }
   await supabaseAdmin.from("request_submissions").update({ ticket_id: created.id }).eq("id", id);
   // Round 832 — tell the sender their request was taken (status page link); a mail failure never blocks the ticket

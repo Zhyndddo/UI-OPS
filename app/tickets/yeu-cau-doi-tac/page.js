@@ -65,6 +65,7 @@ export default function Page() {
               <b>{r.code}</b><span style={{ fontSize: 12, opacity: 0.8 }}>{REQUEST_KINDS[r.kind]?.vi}</span>
               <span style={{ flex: 1, minWidth: 160 }}>{requestTitle(p)}</span>
               <span style={{ fontSize: 12, opacity: 0.8 }}>{r.sender_name} · {r.label} · {fmt(r.created_at)}</span>
+              {(r.edit_count || 0) > 0 && <span title={r.updated_at ? "Đối tác sửa lúc " + fmt(r.updated_at) : ""} style={{ fontSize: 11.5, fontWeight: 800, color: "#1d4f8f", background: "#e3efff", borderRadius: 8, padding: "1px 7px" }}>✏️ đã sửa{r.edit_count > 1 ? ` ×${r.edit_count}` : ""}</span>}
               <span style={{ fontSize: 12 }}>{r.status === "new" ? "🟠 chờ" : r.status === "ticket" ? "✅ ticket" : "⛔ từ chối"}</span>
             </div>
             {isOpen && (<div style={{ marginTop: 8 }}>

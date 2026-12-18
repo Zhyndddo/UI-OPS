@@ -46,6 +46,9 @@ function Tip({ text }) {
 export default function ArtistsPageZero() {
   useLang(true);
   const [open, setOpen] = useState(false);   // the card picker popup
+  const [mode, setMode] = useState("");         // Round 853 — "" = choose | "new" = send something new | "code" = I have a code (edit what I already sent)
+  const [rcode, setRcode] = useState(""); const [remail, setRemail] = useState("");
+  const [cerr, setCerr] = useState(""); const [cinfo, setCinfo] = useState(""); const [cbusy, setCbusy] = useState(false);
   const [c, setC] = useState({ label: "", sender_name: "", sender_role: "", contact_email: "" });
   const [matched, setMatched] = useState(false);
   const [err, setErr] = useState("");
@@ -70,6 +73,31 @@ export default function ArtistsPageZero() {
     const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
   }, [open]);
+  // one code box for every kind of code: RQ- (request) and PS- (Phái sinh) open the form with the old answers; RD- is only a reference code
+  async function openByCode() {
+    setCerr(""); setCinfo(""); setCbusy(true);
+    const code = rcode.trim().toUpperCase(), email = remail.trim();
+    try {
+      const post = async (url) => { const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "load", code, email }) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`); return j; };
+      if (/^RD-/.test(code)) { setCinfo(L("RD-… là mã tham chiếu của bản khai báo bản quyền. Khai báo đã gửi không sửa trực tiếp được: mở trang khai báo, nhập lại tên bài, chọn xoá khai báo cũ (có xác nhận qua email) rồi gửi bản mới. Cần hỗ trợ thì trả lời email của VIEENT kèm mã này.")); return; }
+      if (/^RQ-/.test(code)) {
+        const j = await post("/api/request-form/edit");
+        if (!j.found) throw new Error(L("Không tìm thấy yêu cầu khớp mã và email này. Hãy kiểm tra lại mã trong email xác nhận."));
+        if (j.locked) { setCinfo(j.message); return; }
+        sessionStorage.setItem("rq_edit", JSON.stringify({ code, email, form: j.form }));
+        window.location.href = `/newrequest?kind=${encodeURIComponent(j.kind)}&edit=1`; return;
+      }
+      if (/^PS-/.test(code)) {
+        const j = await post("/api/phai-sinh-form/edit");
+        if (!j.found) throw new Error(L("Không tìm thấy form khớp mã và email này. Hãy kiểm tra lại mã trong email xác nhận."));
+        if (j.locked) { setCinfo(j.message); return; }
+        sessionStorage.setItem("ps_edit", JSON.stringify({ code, email, form: j.form }));
+        setCarry({ label: j.form.label || "", sender_name: j.form.sender_name || "", sender_role: j.form.sender_role || "", contact_email: j.form.contact_email || email });
+        window.location.href = "/newphaisinh?fork=phai_sinh&edit=1"; return;
+      }
+      throw new Error(L("Mã không đúng dạng. Mã bắt đầu bằng RQ-, PS- hoặc RD- (xem trong email xác nhận)."));
+    } catch (e) { setCerr(e.message); } finally { setCbusy(false); }
+  }
   function pick(e) {   // a card = a normal link; check the sender block first and carry it
     const p = problem();
     if (p) { e.preventDefault(); setErr(p); setOpen(false); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ } return; }
@@ -91,7 +119,30 @@ export default function ArtistsPageZero() {
         <LangSwitch />
         <b style={{ letterSpacing: 1 }}>VIEENT</b>
         <h1 style={{ fontSize: 30, margin: "14px 0 4px", lineHeight: 1.15, color: OR }}>{L("VIEENT for artists")}</h1>
-        <p style={{ color: "#555", marginTop: 0 }}>{L("Cho chúng tôi biết bạn là ai, rồi chọn việc bạn cần làm. Bạn chỉ cần điền phần này một lần.")}</p>
+        <p style={{ color: "#555", marginTop: 0 }}>{mode === "code" ? L("Nhập mã trong email xác nhận và email bạn đã dùng khi gửi.") : mode === "new" ? L("Cho chúng tôi biết bạn là ai, rồi chọn việc bạn cần làm. Bạn chỉ cần điền phần này một lần.") : L("Bạn muốn làm gì hôm nay?")}</p>
+        {mode === "" && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12, margin: "6px 0 14px" }}>
+            <button type="button" onClick={() => setMode("new")} style={{ textAlign: "left", cursor: "pointer", fontFamily: "inherit", padding: "20px 18px", borderRadius: 16, border: `2px solid ${OR}`, background: "#fff" }}>
+              <div style={{ fontSize: 20, fontWeight: 800, color: OR }}>{L("Gửi yêu cầu mới")}</div>
+              <div style={{ fontSize: 13.5, color: "#555", marginTop: 6, lineHeight: 1.45 }}>{L("Sản phẩm mới, bản phái sinh, claim, báo xung đột, profile nghệ sĩ, booking…")}</div>
+            </button>
+            <button type="button" onClick={() => setMode("code")} style={{ textAlign: "left", cursor: "pointer", fontFamily: "inherit", padding: "20px 18px", borderRadius: 16, border: "2px solid #ddd", background: "#fff" }}>
+              <div style={{ fontSize: 20, fontWeight: 800, color: "#222" }}>{L("Tôi có mã")}</div>
+              <div style={{ fontSize: 13.5, color: "#555", marginTop: 6, lineHeight: 1.45 }}>{L("Nhập mã trong email xác nhận để sửa hoặc bổ sung thứ bạn đã gửi.")}</div>
+            </button>
+          </div>)}
+        {mode !== "" && <p style={{ margin: "0 0 12px", fontSize: 13.5 }}><button type="button" onClick={() => { setMode(""); setErr(""); setCerr(""); setCinfo(""); }} style={{ border: "none", background: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, color: OR, fontWeight: 800 }}>{L("← Quay lại")}</button></p>}
+        {mode === "code" && (
+          <div style={card}>
+            <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L("Nhập mã của bạn")}</h2>
+            <Field label={L("Mã *")}><input style={inp} value={rcode} maxLength={14} placeholder="RQ-XXXXXXXX / PS-XXXXXXXX" onChange={(e) => setRcode(e.target.value.toUpperCase())} /></Field>
+            <Field label={L("Email đã dùng khi gửi *")}><input type="email" style={inp} value={remail} maxLength={120} onChange={(e) => setRemail(e.target.value)} autoComplete="email" /></Field>
+            <button type="button" disabled={cbusy || !rcode || !remail} onClick={openByCode} style={{ marginTop: 12, width: "100%", padding: "14px", background: OR, color: "#fff", border: "none", borderRadius: 12, fontSize: 17, fontWeight: 800, cursor: cbusy || !rcode || !remail ? "not-allowed" : "pointer", opacity: cbusy || !rcode || !remail ? 0.6 : 1 }}>{cbusy ? L("Đang mở…") : L("Mở để sửa")}</button>
+            {cerr && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0", fontWeight: 600 }}>{cerr}</div>}
+            {cinfo && <div role="status" style={{ background: "#fff6e5", border: "1px solid #f0cf94", color: "#7a4a00", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0" }}>{cinfo}</div>}
+            <p style={hintS}><a href="/newrequest/status" style={{ color: OR, fontWeight: 800 }}>{L("Chỉ muốn xem tình trạng yêu cầu? →")}</a></p>
+          </div>)}
+        {mode === "new" && (<>
         <div style={card}>
           <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L("Label")}</h2>
           <LabelField value={c.label} onChange={(v) => set("label", v)} matched={matched} onMatched={setMatched} />
@@ -104,7 +155,7 @@ export default function ArtistsPageZero() {
         </div>
         {err && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "0 0 12px", fontWeight: 600 }}>{err}</div>}
         <button type="button" onClick={next} style={{ width: "100%", padding: "16px", background: OR, color: "#fff", border: "none", borderRadius: 14, fontSize: 18, fontWeight: 800, cursor: "pointer" }}>{L("Tiếp tục")}</button>
-        <div style={{ ...hintS, marginTop: 14, textAlign: "center" }}>{L("Cần gỡ bài, yêu cầu nền tảng (Spotify, YouTube, iTunes…) hoặc yêu cầu khác?")} <a href="/newrequest" onClick={pick} style={{ color: OR, fontWeight: 800 }}>{L("Gửi yêu cầu khác →")}</a>{" · "}<a href="/newrequest/edit" style={{ color: OR, fontWeight: 800 }}>{L("Sửa yêu cầu đã gửi →")}</a></div>
+        <div style={{ ...hintS, marginTop: 14, textAlign: "center" }}>{L("Cần gỡ bài, yêu cầu nền tảng (Spotify, YouTube, iTunes…) hoặc yêu cầu khác?")} <a href="/newrequest" onClick={pick} style={{ color: OR, fontWeight: 800 }}>{L("Gửi yêu cầu khác →")}</a></div>
         {open && (
           <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
             <div role="dialog" aria-modal="true" aria-label={L("Bạn muốn gửi gì?")} onClick={(e) => e.stopPropagation()}
@@ -129,6 +180,7 @@ export default function ArtistsPageZero() {
             </div>
           </div>
         )}
+        </>)}
       </div>
     </>
   );

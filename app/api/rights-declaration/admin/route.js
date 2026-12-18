@@ -129,9 +129,9 @@ export async function GET(request) {
       supabaseAdmin.from("release_info_forms").select("id, release_id").eq("status", "submitted").limit(5000),
       rightsRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
       infoRejectedSplit(supabaseAdmin).catch(() => ({ active: [], archived: [] })),
-      supabaseAdmin.from("phai_sinh_submissions").select("id, status, created_at, handled_at").in("status", ["new", "rejected"]).limit(5000),   // Round 820 — public Phái sinh forms
+      supabaseAdmin.from("phai_sinh_submissions").select("id, status, created_at, handled_at, demo:payload->>_demo").in("status", ["new", "rejected"]).limit(5000),   // Round 820 — public Phái sinh forms
     ]);
-    const psCut = Date.now() - 30 * 86400000, psRows = ps.error ? [] : (ps.data || []);
+    const psCut = Date.now() - 30 * 86400000, psRows = ps.error ? [] : (ps.data || []).filter((x) => x.demo !== "true");   // Round 854 — demo forms are not counted
     const phaiSinh = { pending: psRows.filter((x) => x.status === "new").length, rejected: psRows.filter((x) => x.status === "rejected" && new Date(x.handled_at || x.created_at).getTime() >= psCut).length, archived: psRows.filter((x) => x.status === "rejected" && new Date(x.handled_at || x.created_at).getTime() < psCut).length };
     // Round 830 — ONE "Sản phẩm mới" number: a product that has both a declaration and an info form counts once
     const keySet = (...lists) => new Set(lists.flat()).size;

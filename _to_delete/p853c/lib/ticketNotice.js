@@ -1,0 +1,136 @@
+import { postNotice, noticeRoutes } from "./tgNotice";
+import { picTag } from "./tgLinkNotice";
+const SITE = "https://internal.vieent.com";
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const STALE_MIN = 30;
+const BATCH = 15;
+const isUuid = (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ""));
+import { mediaBookingText } from "./teamNotices";
+import { splitShareLine } from "./splitShareText";
+import { ticketCode } from "./ticketCode";
+const skipTabs = () => String(process.env.TICKET_NOTICE_SKIP_TABS ?? "newrelease_upload").split(/[\s,]+/).filter(Boolean);
+function teamType(team) {
+  const t = String(team || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (t && noticeRoutes(`ticket_${t}`).length) return `ticket_${t}`;
+  return noticeRoutes("ticket").length ? "ticket" : null;
+}
+function topicRoutes(tabKey, type, data) {
+  const map = {};
+  for (const part of String(process.env.TELEGRAM_TICKET_TOPICS || "").split(/[,;\n]+/)) {
+    const i = part.indexOf("=");
+    if (i > 0) map[part.slice(0, i).trim().toLowerCase().replace(/-/g, "_")] = part.slice(i + 1).trim();
+  }
+  const k = String(tabKey).toLowerCase().replace(/-/g, "_");
+  const v = k === "pitching" && data?.priority && map.pitching_priority || map[k];
+  if (!v) return null;
+  const [a, b] = v.split(":");
+  if (b !== void 0) return [{ chat: a, topic: parseInt(b, 10) || null }];
+  const base = noticeRoutes(type)[0];
+  return base ? [{ chat: base.chat, topic: parseInt(a, 10) || null }] : null;
+}
+const TITLE_FIELD = { phai_sinh: "tenBai", manual_claim: "tenBai", report_conflict: "assetTitle", artist_profile: "artistName", khac: "request", design: "project", upload_youtube: "title" };
+async function productOf(db, tabKey, data) {
+  let title = TITLE_FIELD[tabKey] ? data?.[TITLE_FIELD[tabKey]] : null;
+  let rel = null;
+  const rid = data?.releaseId;
+  if (rid) {
+    const q = db.from("releases").select("id, did, title, main_artist");
+    const { data: r } = await (isUuid(rid) ? q.eq("id", rid) : q.eq("did", rid)).maybeSingle();
+    rel = r || null;
+  }
+  return { title: title || rel?.title || "", artist: rel?.main_artist || "", did: rel?.did || "", relId: rel?.id || null };
+}
+const EVENT = {
+  create: { icon: "\u{1F195}", text: "Ticket m\u1EDBi" },
+  complete: { icon: "\u2705", text: "Ticket ho\xE0n th\xE0nh" },
+  reopen: { icon: "\u{1F501}", text: "Ticket m\u1EDF l\u1EA1i / g\u1EEDi l\u1EA1i" }
+};
+export async function buildTicketNotice(db, row) {
+  const { data: t } = await db.from("tickets").select("id, tab_id, data, status, requester_segment, requester_name, executor, pic_profile_id, deadline, deleted_at").eq("id", row.ticket_id).maybeSingle();
+  if (!t) return { skip: "ticket not found" };
+  if (t.deleted_at) return { skip: "ticket deleted" };
+  const { data: tab } = await db.from("ticket_tabs").select("key, label, executor_team").eq("id", t.tab_id).maybeSingle();
+  if (!tab) return { skip: "tab not found" };
+  if (tab.key === "upload_youtube" && process.env.UPLOAD_YOUTUBE_TELEGRAM !== "on") return { skip: "upload_youtube telegram on hold" };
+  if (row.event !== "complete" && skipTabs().includes(tab.key)) return { skip: "covered by its own notice" };
+  if (tab.key === "media_booking" && row.event !== "complete") {
+    const d = t.data || {};
+    const q = db.from("releases").select("id, did, title, main_artist, label, release_date, release_time, ar_pic_profile_id");
+    const { data: rl } = await (isUuid(d.releaseId) ? q.eq("id", d.releaseId) : q.eq("did", d.releaseId)).maybeSingle();
+    if (!rl) return { skip: "release not found" };
+    const isInt = d.proposedPackage === "INT MEDIA";
+    const variant = row.event === "create" ? isInt ? "int_new" : "new" : d.feedback ? "feedback" : isInt ? "int_update" : "resend";
+    const mbRoutes = topicRoutes("media_booking", "media_booking", t.data) || (noticeRoutes("media_booking").length ? noticeRoutes("media_booking") : null) || (teamType(tab.executor_team) ? noticeRoutes(teamType(tab.executor_team)) : []);
+    if (!mbRoutes?.length) return { skip: "no route for media_booking" };
+    return { type: "media_booking", routes: mbRoutes, html: mediaBookingText(rl, t.id, variant, t.requester_name || "", d, await picTag(db, rl.ar_pic_profile_id).catch(() => "")) };
+  }
+  const type = teamType(tab.executor_team);
+  const isMbDone = tab.key === "media_booking" && row.event === "complete";
+  const doneRoutes = isMbDone ? topicRoutes("media_booking_done", type, t.data) || (noticeRoutes("media_booking_done").length ? noticeRoutes("media_booking_done") : null) : null;
+  const routes = doneRoutes || topicRoutes(tab.key, type, t.data) || (type ? noticeRoutes(type) : null);
+  if (!routes?.length) return { skip: `no route for team ${tab.executor_team || "-"}` };
+  const p = await productOf(db, tab.key, t.data || {});
+  let picHtml = "", arHtml = "";
+  if (t.pic_profile_id) picHtml = await picTag(db, t.pic_profile_id).catch(() => "");
+  if (p.relId) {
+    const { data: rr } = await db.from("releases").select("ar_pic_profile_id").eq("id", p.relId).maybeSingle();
+    if (rr?.ar_pic_profile_id && rr.ar_pic_profile_id !== t.pic_profile_id) arHtml = await picTag(db, rr.ar_pic_profile_id).catch(() => "");
+  }
+  const ev = EVENT[row.event] || EVENT.create;
+  let url = `${SITE}/tickets/${String(tab.key).replace(/_/g, "-")}?ticket=${encodeURIComponent(t.id)}`;
+  let linkLabel = "M\u1EDF ticket";
+  if (isMbDone && p.relId) {
+    const { data: ml } = await db.from("magic_links").select("token").eq("release_id", p.relId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (ml?.token) {
+      url = `${SITE}/pick-package/${ml.token}`;
+      linkLabel = "M\u1EDF g\xF3i (Package)";
+    }
+  }
+  let splitLine = "";
+  if (tab.key === "split_share" && p.relId) {
+    const { data: sr } = await db.from("releases").select("split_share_entries").eq("id", p.relId).maybeSingle();
+    splitLine = splitShareLine(sr?.split_share_entries);
+  }
+  const dl = t.deadline ? new Date(t.deadline).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "";
+  const from = [t.requester_name, t.requester_segment].filter(Boolean).join(" \xB7 ");
+  const lines = [
+    `${ev.icon} <b>${ev.text}</b> \u2014 ${esc(tab.label)} \xB7 <code>${ticketCode(t.id)}</code>${t.data?.formCode ? ` \xB7 ${esc(t.data.formCode)}` : ""}`,
+    p.title ? `<b>${esc(p.title)}</b>${p.artist ? ` - ${esc(p.artist)}` : ""}${p.did ? ` \xB7 ${esc(p.did)}` : ""}` : "",
+    splitLine ? `Split share: ${esc(splitLine)}` : "",
+    row.event === "reopen" && row.prev_status ? `Tr\u1EA1ng th\xE1i: ${esc(row.prev_status)} \u2192 ${esc(row.new_status || t.status)}` : "",
+    from ? `T\u1EEB: ${esc(from)}` : "",
+    picHtml ? `PIC: ${picHtml}` : "",
+    arHtml ? `AR ph\u1EE5 tr\xE1ch: ${arHtml}` : "",
+    dl && row.event !== "complete" ? `Deadline: ${esc(dl)}` : "",
+    [`<a href="${esc(url)}">${linkLabel}</a>`, p.relId ? `<a href="${SITE}/releases/${p.relId}">Trang s\u1EA3n ph\u1EA9m</a>` : ""].filter(Boolean).join(" \xB7 ")
+  ].filter(Boolean);
+  return { type: type || "ticket", routes, html: lines.join("\n") };
+}
+export async function processTicketNotices(db) {
+  const stale = new Date(Date.now() - STALE_MIN * 6e4).toISOString();
+  await db.from("ticket_notice_outbox").update({ status: "skipped", error: "stale" }).eq("status", "pending").lt("created_at", stale);
+  const { data: rows } = await db.from("ticket_notice_outbox").select("*").eq("status", "pending").order("id").limit(BATCH);
+  const out = { sent: 0, skipped: 0, failed: 0 };
+  for (const row of rows || []) {
+    const { data: claim } = await db.from("ticket_notice_outbox").update({ status: "sending", attempts: (row.attempts || 0) + 1 }).eq("id", row.id).eq("status", "pending").select("id");
+    if (!claim?.length) continue;
+    try {
+      const b = await buildTicketNotice(db, row);
+      if (b.skip) {
+        await db.from("ticket_notice_outbox").update({ status: "skipped", error: b.skip }).eq("id", row.id);
+        out.skipped++;
+        continue;
+      }
+      const r = await postNotice(b.type, b.html, { onlyIfRouted: true, routes: b.routes });
+      if (r.ok) {
+        await db.from("ticket_notice_outbox").update({ status: "sent", sent_at: (/* @__PURE__ */ new Date()).toISOString(), error: null }).eq("id", row.id);
+        out.sent++;
+      } else throw new Error(r.error || "send failed");
+    } catch (e) {
+      const final = (row.attempts || 0) + 1 >= 3;
+      await db.from("ticket_notice_outbox").update({ status: final ? "failed" : "pending", error: String(e.message).slice(0, 300) }).eq("id", row.id);
+      out.failed++;
+    }
+  }
+  return out;
+}

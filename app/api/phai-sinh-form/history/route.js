@@ -22,7 +22,8 @@ export async function POST(request) {
   if (!label || !EMAIL.test(email)) return NextResponse.json({ items: [] }, { headers: noStore });
   const { data, error } = await supabaseAdmin.from("phai_sinh_submissions").select("id, created_at, status, label, contact_email, reject_reason, ticket_ids, payload").ilike("contact_email", email.replace(/[%_]/g, "")).order("created_at", { ascending: false }).limit(60);
   if (error) return NextResponse.json({ error: "Không tra cứu được lúc này." }, { status: 500, headers: noStore });
-  const items = (data || []).filter((r) => norm(r.contact_email) === email && norm(r.label) === label).slice(0, 20).map((r) => {
+  const demoReq = request.headers.get("x-vieent-demo") === "1";   // Round 854 — demo page = demo forms only, real page = real forms only
+  const items = (data || []).filter((r) => !!(r.payload && r.payload._demo) === demoReq && norm(r.contact_email) === email && norm(r.label) === label).slice(0, 20).map((r) => {
     const p = r.payload || {};
     const rs = p._rows || Object.fromEntries((r.ticket_ids || []).map((x, i) => [i, { st: "ticket" }]));
     const rows = (p.tracks || []).map((t, i) => {

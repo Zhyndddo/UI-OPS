@@ -18,8 +18,9 @@ export async function GET(request) {
   const chat = arChatIds()[0];
   if (!chat) return NextResponse.json({ skipped: "TELEGRAM_AR_CHAT_IDS not set." });
   const before = new Date(Date.now() - MIN_DAYS * 86400000).toISOString();
-  const { data, error } = await supabaseAdmin.from("phai_sinh_submissions").select("id, created_at, sender_name, label, original_title, original_artist, payload").eq("status", "new").lte("created_at", before).order("created_at", { ascending: true }).limit(50);
+  let { data, error } = await supabaseAdmin.from("phai_sinh_submissions").select("id, created_at, sender_name, label, original_title, original_artist, payload").eq("status", "new").lte("created_at", before).order("created_at", { ascending: true }).limit(50);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  data = (data || []).filter((r) => !(r.payload && r.payload._demo));   // Round 854 — demo forms never nudge the AR group
   if (!data?.length) return NextResponse.json({ skipped: "Nothing waiting.", count: 0 });
   const lines = data.slice(0, 10).map((r) => {
     const days = Math.floor((Date.now() - new Date(r.created_at).getTime()) / 86400000);

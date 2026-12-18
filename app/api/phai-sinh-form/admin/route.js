@@ -8,6 +8,7 @@ import { effOriginal } from "../../../../lib/phaiSinhForm";
 import { tacQuyenText } from "../../../../lib/phaiSinhRights";
 import { runPull } from "../../../../lib/phaiSinhPull";
 import { findPhaiSinhDuplicates, refCode, sendPhaiSinhRejectEmail, notifyArGroup, eh } from "../../../../lib/phaiSinhNotify";
+import { isDemoRow } from "../../../../lib/demoMode";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -41,7 +42,11 @@ export async function GET(request) {
     data = (data || []).filter((x) => (st === "rejected" ? at(x) >= cut : at(x) < cut));
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500, headers: noStore });
-  const { count } = await supabaseAdmin.from("phai_sinh_submissions").select("id", { count: "exact", head: true }).eq("status", "new");
+  let { count } = await supabaseAdmin.from("phai_sinh_submissions").select("id", { count: "exact", head: true }).eq("status", "new");
+  // Round 854 — forms sent from /newphaisinhdemo are hidden from the real AR inbox and its counter; ?demo=1 shows ONLY them
+  const onlyDemo = new URL(request.url).searchParams.get("demo") === "1";
+  try { const { count: dn } = await supabaseAdmin.from("phai_sinh_submissions").select("id", { count: "exact", head: true }).eq("status", "new").eq("payload->>_demo", "true"); count = Math.max(0, (count || 0) - (dn || 0)); } catch { /* counter only */ }
+  data = (data || []).filter((x) => (onlyDemo ? isDemoRow(x) : !isDemoRow(x)));
   // Round 754 — for forms still waiting: earlier forms for the same original song (and which derivative titles repeat)
   const rows = await Promise.all((data || []).map(async (r) => ({ ...r, code: refCode(r.id), dups: r.status === "new" ? await findPhaiSinhDuplicates(supabaseAdmin, r.payload || {}, r.id) : [] })));
   return NextResponse.json({ rows, newCount: count || 0 }, { headers: noStore });
@@ -57,6 +62,7 @@ export async function POST(request) {
   if (!UUID.test(id)) return NextResponse.json({ error: "Bad id." }, { status: 400, headers: noStore });
   const { data: sub } = await supabaseAdmin.from("phai_sinh_submissions").select("*").eq("id", id).maybeSingle();
   if (!sub) return NextResponse.json({ error: "Không tìm thấy form." }, { status: 404, headers: noStore });
+  if (isDemoRow(sub)) return NextResponse.json({ error: "Đây là form thử (demo) từ /newphaisinhdemo — không xử lý như form thật." }, { status: 400, headers: noStore });
   const now = new Date().toISOString();
 
   if (body.action === "pull") {   // Round 764 — copy this form's Drive links into its folder now (the cron does the same every 2 minutes)
@@ -124,6 +130,7 @@ export async function POST(request) {
       url: t.link_audio, tacQuyen: p.rights ? tacQuyenText(p, t) : "Khai báo qua form công khai: người gửi xác nhận sở hữu / được ủy quyền hợp pháp các bản phái sinh; bản gốc (vocal người thật) đã phát hành.", releaseDate: t.release_date || "", releaseTime: t.release_time || "",
       description: ["Full CID, FB +4 ngày, TikTok +7 ngày", `Version: ${t.version}`, alb ? `${alb.kind} “${alb.name}” — ${memIdx.length} bài:\n` + memIdx.map((k, j) => `${j + 1}. ${all[k].ten_bai} (${all[k].version}) — ${all[k].artist}${all[k].link_audio ? " — " + all[k].link_audio : ""}`).join("\n") : "", (t.songs || []).length >= 2 ? `EP/Album — ${t.songs.length} bài:\n` + t.songs.map((x, j) => `${j + 1}. ${x.title}${x.link_audio ? " — " + x.link_audio : ""}${[x.composer && "Composer: " + x.composer, x.lyricist && "Lyricist: " + x.lyricist, x.producer && "Producer: " + x.producer, x.mixer && "Mixer: " + x.mixer].filter(Boolean).length ? " (" + [x.composer && "Composer: " + x.composer, x.lyricist && "Lyricist: " + x.lyricist, x.producer && "Producer: " + x.producer, x.mixer && "Mixer: " + x.mixer].filter(Boolean).join(", ") + ")" : ""}`).join("\n") : "", `Bài gốc: ${o.artist} – ${o.title}${o.link ? " (" + o.link + ")" : ""}${p.release_id && !o.own ? " [sản phẩm trong app, link có chữ ký]" : ""}`, ai(t), [o.composer && "Composer gốc: " + o.composer, o.lyricist && "Lyricist gốc: " + o.lyricist, o.producer && "Producer gốc: " + o.producer, o.mixer && "Mixer gốc: " + o.mixer].filter(Boolean).join(" · "), t.link_artwork ? "Artwork: " + t.link_artwork : "", t.lyrics ? "Lyrics: " + t.lyrics.slice(0, 500) : "", t.note, p.note, p._drive ? "Thư mục Drive: " + p._drive : "", `Form công khai #${id.slice(0, 8)} — ${p.sender_name} <${p.contact_email}>`].filter(Boolean).join("\n"),
     };
+    data.formCode = refCode(id);   // Round 853 — the form's code PS-… stays visible on every ticket made from it
     if (t.featuring) data.featureArtist = t.featuring;
     if (t.lyricist) data.lyricist = t.lyricist;
     if (t.mixer) data.mixer = t.mixer;
