@@ -3042,19 +3042,38 @@ function ClonePickerPopup({ excludeReleaseId, onPick, onClose }) {
   const [candidates, setCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const [loadErr, setLoadErr] = useState("");
+  // Round 866 — the old version asked for ALL package rows (capped at 1000 by the API) and then sent every release id in ONE long URL
+  // (.in("id", [hundreds of ids])), which fails once enough releases have packages; the error was ignored, so the list just looked empty.
+  // Now: locked releases first (paged), then check which have a built package in small batches, and show any error.
   useEffect(() => {
     (async () => {
-      const { data: pkgs } = await supabase.from("media_booking_packages").select("release_id");
-      const releaseIdsWithPackage = [...new Set((pkgs || []).map((p) => p.release_id))];
-      if (releaseIdsWithPackage.length === 0) { setCandidates([]); setLoading(false); return; }
-      const { data: rels } = await supabase
-        .from("releases")
-        .select("id, did, title, main_artist, label, package_locked, project_type")
-        .in("id", releaseIdsWithPackage)
-        .eq("package_locked", true)
-        .is("cancelled_at", null)   // Round 669
-        .order("created_at", { ascending: false });
-      setCandidates((rels || []).filter((r) => r.id !== excludeReleaseId));
+      try {
+        const locked = [];
+        for (let from = 0; from < 5000; from += 1000) {
+          const { data, error } = await supabase
+            .from("releases")
+            .select("id, did, title, main_artist, label, package_locked, project_type")
+            .eq("package_locked", true)
+            .is("cancelled_at", null)   // Round 669
+            .order("created_at", { ascending: false })
+            .range(from, from + 999);
+          if (error) throw error;
+          locked.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+        const pool = locked.filter((r) => r.id !== excludeReleaseId);
+        const withPkg = new Set();
+        for (let i = 0; i < pool.length; i += 60) {
+          const ids = pool.slice(i, i + 60).map((r) => r.id);
+          const { data, error } = await supabase.from("media_booking_packages").select("release_id").in("release_id", ids).limit(2000);
+          if (error) throw error;
+          (data || []).forEach((p) => withPkg.add(p.release_id));
+        }
+        setCandidates(pool.filter((r) => withPkg.has(r.id)));
+      } catch (e) {
+        setLoadErr(e?.message || "Could not load products");
+      }
       setLoading(false);
     })();
   }, [excludeReleaseId]);
@@ -3085,6 +3104,8 @@ function ClonePickerPopup({ excludeReleaseId, onPick, onClose }) {
         <div style={{ overflowY: "auto", flex: 1 }}>
           {loading ? (
             <div className={styles.emptyState} style={{ padding: 16 }}>Loading…</div>
+          ) : loadErr ? (
+            <div className={styles.emptyState} style={{ padding: 16, color: "#ff6b6b" }}>Could not load the list: {loadErr}</div>
           ) : matches.length === 0 ? (
             <div className={styles.emptyState} style={{ padding: 16 }}>No matching products with a complete package.</div>
           ) : (
