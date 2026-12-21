@@ -110,7 +110,7 @@ export default function NewRequestPage() {
       {K && !K.special && (
         <div style={card}>
           <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L(K.vi)}</h2>
-          {K.fields.map((fl) => <Field key={fl.key} label={`${L(fl.label)}${fl.required ? " *" : ""}`}>{input(fl, f[fl.key], (v) => set(fl.key, v))}</Field>)}
+          {K.fields.filter((fl) => !fl.showIf || f[fl.showIf.key] === fl.showIf.equals).map((fl) => <Field key={fl.key} label={`${L(fl.label)}${fl.required ? " *" : ""}`}>{input(fl, f[fl.key], (v) => set(fl.key, v))}</Field>)}
         </div>)}
       {K && inboxKey && (
         <div style={card}>

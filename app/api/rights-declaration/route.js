@@ -23,7 +23,7 @@ import { moveInboxToRelease, callDrive, resolveReleasePath, createReleaseFolder 
 import { ensureInfoDocs } from "../../../lib/releaseInfoDocsSave";
 import { runLinkIntake, linkNoticeLines } from "../../../lib/linkIntake";
 import { altEmailList } from "../../../lib/rightsAltEmail";
-import { isDemoRequest, sendMailDemoAware } from "../../../lib/demoMode";   // Round 858 — /newprojectdemo: same API, side effects go to the test targets
+import { isDemoRequest, sendMailDemoAware, demoUploadOk } from "../../../lib/demoMode";   // Round 858 — /newprojectdemo: same API, side effects go to the test targets
 
 export const maxDuration = 60;   // Round 814 — was 30: replace-submit (two Drive uploads + email + notices) could pass it and answer 504
 export const dynamic = "force-dynamic";
@@ -355,15 +355,16 @@ export async function POST(request) {
     const isPdf = buf.length > 100 && buf.length <= MAX_PDF && buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46;
     const url = clean(process.env.DRIVE_WEBHOOK_URL || process.env.HALLOWEEN_DRIVE_WEBHOOK_URL);
     const secret = clean(process.env.DRIVE_SECRET || process.env.HALLOWEEN_DRIVE_SECRET);
-    if (isPdf && url && secret && !demo) {   // Round 858 — demo: the PDFs are only e-mailed, nothing goes to the real "rights-declarations" folder
+    // Round 867 — demo: the PDFs go to a small "rights-declarations" folder INSIDE the demo Drive folder (when Apps Script v19c answers the ping); otherwise they are only e-mailed. Nothing ever goes to the real folder in demo.
+    if (isPdf && url && secret && (!demo || await demoUploadOk())) {
       const ascii = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
-      const filename = `KhaiBao_${ascii(rel?.did) || "public"}_${ascii(d.song_title) || "song"}_${Date.now()}.pdf`;
+      const filename = `${demo ? "DEMO_" : ""}KhaiBao_${ascii(rel?.did) || "public"}_${ascii(d.song_title) || "song"}_${Date.now()}.pdf`;
       // Round 814 — the two PDFs go to Drive AT THE SAME TIME and the product-folder copies too (was one after the other: up to 22+22+25+25 s, past the 30 s limit -> 504 on replace)
       const post = async (name, data, ms) => {
         const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), ms);
         try {
           const res = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow", signal: ctrl.signal,
-            body: JSON.stringify({ secret, filename: name, mimeType: "application/pdf", dataBase64: data, subfolder: "rights-declarations" }) });
+            body: JSON.stringify({ secret, filename: name, mimeType: "application/pdf", dataBase64: data, subfolder: "rights-declarations", ...(demo ? { demo: true } : {}) }) });
           const j = await res.json().catch(() => null);
           return j?.ok && j.url ? j.url : null;
         } catch (e) { return null; /* the declaration is still saved; AR sees "no PDF" / the file is still emailed */ } finally { clearTimeout(timer); }
@@ -371,7 +372,7 @@ export async function POST(request) {
       const [u1, u2] = await Promise.all([post(filename, b64, 18000), ib64 ? post(filename.replace(/^KhaiBao_/, "ThongTinPhatHanh_"), ib64, 18000) : Promise.resolve(null)]);
       pdfUrl = u1; if (u2) infoPdfUrl = u2;
       // Round 725: product already known -> the PDF also goes into that product's own Drive folder (never blocks the submit)
-      if (pdfUrl && rel?.id) {
+      if (pdfUrl && rel?.id && !demo) {
         try {
           await createReleaseFolder(supabaseAdmin, rel.id);
           const rp = await resolveReleasePath(supabaseAdmin, rel.id);
