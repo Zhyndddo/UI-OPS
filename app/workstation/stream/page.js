@@ -254,13 +254,31 @@ export default function StreamWorkstation() {
     } catch (e) { /* tracks are a bonus — never break the page */ }
   }
 
+  // Round 862 — a save that comes back refused / with 0 rows is retried ONCE after refreshing the login session (an expired session is the usual reason a
+  // number looks saved on screen but never reaches the database). Still failing -> say so, and say whether the session is gone.
+  async function writeWithAuth(run) {
+    let res = await run();
+    if (res.error || !res.data?.length) {
+      try { const { data: s2 } = await supabase.auth.refreshSession(); if (s2?.session) res = await run(); } catch { /* keep the first answer */ }
+    }
+    if (res.error || !res.data?.length) {
+      let gone = false;
+      try { const { data: s3 } = await supabase.auth.getSession(); gone = !s3?.session; } catch { gone = true; }
+      return { ok: false, gone, message: res.error ? res.error.message : "không có dòng nào được cập nhật" };
+    }
+    return { ok: true };
+  }
+  const saveFailText = (what, r) => (r.gone
+    ? `PHIÊN ĐĂNG NHẬP ĐÃ HẾT HẠN — số ${what} KHÔNG được lưu. Hãy tải lại trang, đăng nhập lại rồi nhập lại số này.`
+    : `Không lưu được số ${what} — ${r.message}. Hãy tải lại trang và nhập lại; nếu vẫn lỗi, báo AR/IT.`);
+
   // Saves one track's number, then rolls the column up into the product row (release_stream_metrics) so everything that
   // reads the product row (media report, pick-package, performance report, Auto note) sees the sum of the tracks.
   async function updateTrackMetric(tm, field, value) {
     const patch = { [field]: value, updated_at: new Date().toISOString() };
     setTrackMetrics((prev) => ({ ...prev, [tm.track_id]: { ...prev[tm.track_id], ...patch } }));
-    const { error } = await supabase.from("release_track_stream_metrics").update(patch).eq("id", tm.id);
-    if (error) { window.alert(`Couldn't save the track ${field === "stream_note" ? "note (has the Round 725 SQL been run?)" : "number"} — ${error.message}`); return; }
+    const wr = await writeWithAuth(() => supabase.from("release_track_stream_metrics").update(patch).eq("id", tm.id).select("id"));
+    if (!wr.ok) { window.alert(field === "stream_note" ? `Couldn't save the track note (has the Round 725 SQL been run?) — ${wr.message}` : saveFailText(`track (${field})`, wr)); return; }
     if (field === "stream_note") return;   // Round 725: a note is not a number — never rolled up into the product row
     const tracks = tracksByReleaseRef.current[tm.release_id] || [];
     const sum = tracks.reduce((a, t) => a + (Number(t.id === tm.track_id ? value : trackMetricsRef.current[t.id]?.[field]) || 0), 0);
@@ -294,8 +312,8 @@ export default function StreamWorkstation() {
       setMetricsByRelease((prev) => ({ ...prev, [row.release_id]: { ...prev[row.release_id], ...patch } }));
     }
     // Round 862 — the result used to be ignored: a refused / zero-row save (permission, deleted row) looked saved on the screen and was gone for everyone else
-    const { data: saved, error: saveErr } = await supabase.from("release_stream_metrics").update(patch).eq("id", row.id).select("id");
-    if (saveErr || !saved || !saved.length) window.alert(`Không lưu được số ${field} — ${saveErr ? saveErr.message : "không có dòng nào được cập nhật (có thể thiếu quyền ghi hoặc dòng đã bị thay)"}. Hãy tải lại trang và nhập lại; nếu vẫn lỗi, báo AR/IT.`);
+    const wr = await writeWithAuth(() => supabase.from("release_stream_metrics").update(patch).eq("id", row.id).select("id"));
+    if (!wr.ok) window.alert(saveFailText(field, wr));
   }
 
   async function addSupplement() {

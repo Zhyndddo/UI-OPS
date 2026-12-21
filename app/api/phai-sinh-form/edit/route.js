@@ -12,6 +12,7 @@ import { rightsMailer } from "../../../../lib/mailer";
 import { songKey, allSongKeys, refCode, keepPhaiSinhFiles } from "../../../../lib/phaiSinhNotify";
 import { isDemoRequest, isDemoRow, sendMailDemoAware, DEMO_TG_CHAT, formSeg } from "../../../../lib/demoMode";
 import { buildPullPlan } from "../../../../lib/phaiSinhPull";
+import { diffForms, showVal } from "../../../../lib/phaiSinhChanges";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -40,6 +41,34 @@ export async function POST(request) {
   if (b.action === "clone") {
     const form = Object.fromEntries(Object.entries(row.payload || {}).filter(([k]) => !k.startsWith("_") && k !== "inbox_key" && k !== "parent"));
     return NextResponse.json({ found: true, locked: false, clone: true, form }, { headers: noStore });
+  }
+  // Round 863 — "suggest": AR has already taken the form, so the edits do NOT change it; they are stored as field-by-field suggestions AR accepts / rejects (like Suggesting mode in Google Docs)
+  if (b.action === "suggest") {
+    if (row.status === "new") return bad("Form này AR chưa tiếp nhận nên bạn sửa trực tiếp được (bấm “Sửa form này”).");
+    const reason = String(b.reason || "").trim().slice(0, 600);
+    if (reason.length < 5) return bad("Vui lòng ghi bạn muốn đổi gì và vì sao (ít nhất 5 ký tự).");
+    const ci = cleanPhaiSinhForm({ ...(b.form || {}), contact_email: row.contact_email, parent: (row.payload || {})._parent?.code || (b.form || {}).parent || "" });
+    if (!ci.ok) return NextResponse.json({ error: ci.error }, { status: 400, headers: noStore });
+    const oldForm = Object.fromEntries(Object.entries(row.payload || {}).filter(([k]) => !k.startsWith("_")));
+    const changes = diffForms(oldForm, ci.data);
+    if (!changes.length) return bad("Không có thay đổi nào so với form đã gửi.");
+    const pend = await supabaseAdmin.from("phai_sinh_changes").select("id", { count: "exact", head: true }).eq("submission_id", row.id).in("status", ["pending", "partial"]);
+    if (pend.error && /relation .* does not exist|schema cache/i.test(pend.error.message || "")) return bad("Tính năng đề xuất sửa chưa được bật (thiếu bảng dữ liệu). Vui lòng báo VIEENT.", 503);
+    if ((pend.count || 0) > 0) return bad("Form này đã có một đề xuất sửa đang chờ AR duyệt. Hãy đợi AR xử lý xong rồi gửi thêm.", 409);
+    const ins = await supabaseAdmin.from("phai_sinh_changes").insert({ submission_id: row.id, code, contact_email: row.contact_email, reason, changes, is_demo: demo }).select("id").single();
+    if (ins.error) return bad("Lỗi hệ thống, thử lại sau.", 500);
+    const base = process.env.NEXT_PUBLIC_SITE_URL || "https://internal.vieent.com";
+    const tg = (async () => { try { const chat = demo ? DEMO_TG_CHAT : arChatIds()[0]; if (chat) await sendTelegramTo(chat, `<b>🔁 Đề xuất sửa form Phái sinh</b> · ${code}\n${esc(ci.data.sender_name)} · ${esc(ci.data.label)}\n${changes.length} thay đổi — lý do: ${esc(reason).slice(0, 200)}\n<a href="${base}/tickets/phai-sinh/inbox?code=${code}${demo ? "&demo=1" : ""}">Mở để duyệt</a>`); } catch { /* best effort */ } })();
+    const mail = (async () => {
+      const m = rightsMailer(); if (!m) return false;
+      try {
+        await sendMailDemoAware(m, demo, { to: row.contact_email, subject: `VIEENT — Đã nhận đề xuất sửa form Phái sinh ${code}`.slice(0, 150),
+          html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>VIEENT đã nhận <b>${changes.length} đề xuất sửa</b> cho form <b>Phái sinh</b> mã <b>${code}</b>. Form gốc <b>chưa thay đổi</b> cho tới khi AR duyệt; bạn sẽ nhận email khi có kết quả.</p><p><b>Lý do:</b> ${esc(reason)}</p><ul>${changes.slice(0, 30).map((c) => `<li>${esc(c.label)}: <s>${esc(showVal(c.old))}</s> → <b>${esc(showVal(c.new))}</b></li>`).join("")}</ul></div>` });
+        return true;
+      } catch (e) { console.error("[phai-sinh suggest mail]", e.message); return false; }
+    })();
+    const [, emailed] = await Promise.all([tg, mail]);
+    return NextResponse.json({ ok: true, code, suggested: changes.length, emailed }, { headers: noStore });
   }
   if (row.status !== "new") return NextResponse.json({ found: true, locked: true, message: row.status === "rejected" ? "Form này đã được AR xử lý (không được chấp nhận), không sửa được." : "AR đã tiếp nhận form này nên không sửa trực tiếp được. Hãy trả lời email của VIEENT kèm mã " + code + " để bổ sung." }, { headers: noStore });
 
