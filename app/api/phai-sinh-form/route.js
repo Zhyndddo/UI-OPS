@@ -24,7 +24,7 @@ export async function POST(request) {
   if (await countHits("psform:" + ip) >= 6) return NextResponse.json({ error: "Bạn gửi quá nhiều lần, hãy thử lại sau ít phút." }, { status: 429, headers: noStore });
   let body = {};
   try { body = await request.json(); } catch (e) { body = {}; }
-  const ci = cleanPhaiSinhForm(body.form);
+  const ci = cleanPhaiSinhForm(body.form, { v2: demo });
   if (!ci.ok) return NextResponse.json({ error: ci.error }, { status: 400, headers: noStore });
   const d = ci.data;
   // Round 757 — signed per-release link: the original song comes from the database, whatever the browser sent

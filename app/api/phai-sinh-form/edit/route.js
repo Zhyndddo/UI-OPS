@@ -47,7 +47,7 @@ export async function POST(request) {
     if (row.status === "new") return bad("Form này AR chưa tiếp nhận nên bạn sửa trực tiếp được (bấm “Sửa form này”).");
     const reason = String(b.reason || "").trim().slice(0, 600);
     if (reason.length < 5) return bad("Vui lòng ghi bạn muốn đổi gì và vì sao (ít nhất 5 ký tự).");
-    const ci = cleanPhaiSinhForm({ ...(b.form || {}), contact_email: row.contact_email, parent: (row.payload || {})._parent?.code || (b.form || {}).parent || "" });
+    const ci = cleanPhaiSinhForm({ ...(b.form || {}), contact_email: row.contact_email, parent: (row.payload || {})._parent?.code || (b.form || {}).parent || "" }, { v2: demo });
     if (!ci.ok) return NextResponse.json({ error: ci.error }, { status: 400, headers: noStore });
     const oldForm = Object.fromEntries(Object.entries(row.payload || {}).filter(([k]) => !k.startsWith("_")));
     const changes = diffForms(oldForm, ci.data);
@@ -77,7 +77,7 @@ export async function POST(request) {
     return NextResponse.json({ found: true, locked: false, form }, { headers: noStore });
   }
   if (b.action === "save") {
-    const ci = cleanPhaiSinhForm({ ...(b.form || {}), contact_email: row.contact_email, parent: (row.payload || {})._parent?.code || (b.form || {}).parent || "" });
+    const ci = cleanPhaiSinhForm({ ...(b.form || {}), contact_email: row.contact_email, parent: (row.payload || {})._parent?.code || (b.form || {}).parent || "" }, { v2: demo });
     if (!ci.ok) return NextResponse.json({ error: ci.error }, { status: 400, headers: noStore });
     const d = ci.data;
     let labelMatch = false; try { labelMatch = (await matchLabelNames(supabaseAdmin, d.label)).length > 0; } catch { /* informational only */ }
