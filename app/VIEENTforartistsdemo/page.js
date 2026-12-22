@@ -5,7 +5,7 @@
 // The label + sender are carried (EntryFork setCarry) so no flow asks for them again. Behind the page: a tilted, repeating pattern of the VIEENT badge + the card names at 20 %; every card has a "?" tooltip.
 import "../../lib/DemoFetch";
 import DemoBanner from "../../lib/DemoBanner";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
 import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
 import { getCarry, setCarry, EMAIL_RE, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
@@ -28,13 +28,26 @@ const PATTERN_NAMES = ["Sản phẩm mới", "Bản phái sinh", "Chuyển net v
 // "?" next to a card title: hover / focus / tap shows when to pick that card (never inside the card's own link)
 function Tip({ text }) {
   const [open, setOpen] = useState(false);
-  const flip = (e) => { e.preventDefault(); e.stopPropagation(); setOpen((o) => !o); };
+  const [pos, setPos] = useState(null);
+  const btnRef = useRef(null);
+  // The tooltip is position:fixed (computed from the "?" button) so the pop-up's own scroll box can never crop it.
+  const place = () => {
+    const r = btnRef.current && btnRef.current.getBoundingClientRect();
+    if (!r) return;
+    const w = Math.min(280, window.innerWidth * 0.72);
+    const left = Math.max(8, Math.min(r.right - w + 6, window.innerWidth - w - 8));
+    const below = r.bottom + 8;
+    const top = below + 170 > window.innerHeight ? Math.max(8, r.top - 8) : below;
+    setPos({ left, top, w, up: below + 170 > window.innerHeight });
+  };
+  const show = () => { place(); setOpen(true); };
+  const flip = (e) => { e.preventDefault(); e.stopPropagation(); if (open) setOpen(false); else show(); };
   return (
-    <span style={{ position: "relative", display: "inline-block" }} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-      <span role="button" tabIndex={0} aria-label={L("Giải thích")} aria-expanded={open} onClick={flip}
+    <span style={{ position: "relative", display: "inline-block" }} onMouseEnter={show} onMouseLeave={() => setOpen(false)}>
+      <span ref={btnRef} role="button" tabIndex={0} aria-label={L("Giải thích")} aria-expanded={open} onClick={flip}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") flip(e); else if (e.key === "Escape") setOpen(false); }} onBlur={() => setOpen(false)}
         style={{ display: "inline-flex", width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 14, cursor: "help", color: OR, border: `1.5px solid ${OR}`, background: "#fff", userSelect: "none" }}>?</span>
-      {open && <span role="tooltip" style={{ position: "absolute", zIndex: 20, top: 32, right: -6, width: "min(280px, 72vw)", background: "#222", color: "#fff", padding: "10px 12px", borderRadius: 10, fontSize: 13, lineHeight: 1.45, fontWeight: 500, boxShadow: "0 8px 24px rgba(0,0,0,.25)" }}>{L(text)}</span>}
+      {open && pos && <span role="tooltip" style={{ position: "fixed", zIndex: 80, left: pos.left, top: pos.top, transform: pos.up ? "translateY(-100%)" : "none", width: pos.w, background: "#222", color: "#fff", padding: "10px 12px", borderRadius: 10, fontSize: 13, lineHeight: 1.45, fontWeight: 500, boxShadow: "0 8px 24px rgba(0,0,0,.25)" }}>{L(text)}</span>}
     </span>
   );
 }
