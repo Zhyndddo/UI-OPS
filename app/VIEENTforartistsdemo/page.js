@@ -7,6 +7,7 @@ import "../../lib/DemoFetch";
 import DemoBanner from "../../lib/DemoBanner";
 import { useEffect, useRef, useState } from "react";
 import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
+import { getLastSent } from "../../lib/AfterSendActions";
 import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
 import { getCarry, setCarry, EMAIL_RE, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
 import { L } from "../../lib/i18n";
@@ -62,6 +63,17 @@ export default function ArtistsPageZeroDemo() {
   const [matched, setMatched] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { const saved = getCarry(); if (saved) setC((o) => ({ ...o, ...saved })); }, []);
+  // Round 874 — after a form was sent: "Sửa phiếu vừa gửi" opens this page with ?code=; otherwise the box offers the latest code sent from this browser (the sender can change it)
+  const [lastCode, setLastCode] = useState("");
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get("code"), last = getLastSent();
+      if (last) setLastCode(last.code);
+      const use = String(q || (last && last.code) || "").toUpperCase();
+      if (use) setRcode(use);
+      if (q) setShowCode(true);
+    } catch (e) { /* ignore */ }
+  }, []);
   const set = (k, v) => setC((o) => ({ ...o, [k]: v }));
   function problem() {
     if (!String(c.label).trim()) return L("Vui lòng nhập Label (hoặc ghi tên nghệ sĩ nếu không có hãng).");
@@ -145,6 +157,7 @@ export default function ArtistsPageZeroDemo() {
           {showCode && (
             <div style={{ marginTop: 12 }}>
               <Field label={L("Mã *")}><input style={inp} value={rcode} maxLength={14} placeholder="RQ-XXXXXXXX / PS-XXXXXXXX" onChange={(e) => setRcode(e.target.value.toUpperCase())} autoFocus /></Field>
+              {lastCode && rcode === lastCode && <p style={{ ...hintS, color: "#9a3412" }}>{L("ⓘ Đang dùng mã phiếu bạn gửi gần nhất ({0}). Muốn sửa phiếu khác, đổi mã trong ô trên.", lastCode)}</p>}
               <p style={hintS}>{L("Mã được kiểm tra với Email liên hệ ở phần Người gửi bên dưới (điền email bạn đã dùng khi gửi). Label / Người gửi bạn điền sẽ được dùng thay cho thông tin cũ; ô nào để trống sẽ lấy từ yêu cầu đã gửi.")}</p>
               <button type="button" disabled={cbusy || !rcode || !c.contact_email} onClick={openByCode} style={{ marginTop: 6, width: "100%", padding: "14px", background: OR, color: "#fff", border: "none", borderRadius: 12, fontSize: 17, fontWeight: 800, cursor: cbusy || !rcode || !c.contact_email ? "not-allowed" : "pointer", opacity: cbusy || !rcode || !c.contact_email ? 0.6 : 1 }}>{cbusy ? L("Đang mở…") : L("Mở để sửa")}</button>
               {cerr && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0", fontWeight: 600 }}>{cerr}</div>}

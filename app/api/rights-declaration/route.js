@@ -326,7 +326,7 @@ export async function POST(request) {
   if (demo) {
     try {
       const b64of = async (blocks) => Buffer.from(await buildDocx(blocks)).toString("base64");
-      if (info) { const mi = { ...info, lyricist: info.lyricist || d.composer }; wordFiles = [["info", await b64of(infoBlocks(mi)), "ThongTinPhatHanh"], ["meta", await b64of(metadataBlocks(mi)), "Metadata"]]; }
+      if (info) { const mi = { ...info, lyricist: info.lyricist || d.composer }; wordFiles = [["info", await b64of(infoBlocks(mi, { v2: true })), "ThongTinPhatHanh"], ["meta", await b64of(metadataBlocks(mi)), "Metadata"]]; }
       else wordFiles = [["rights", await b64of(rightsBlocks(d, { name: d.signer_name, role: d.signer_role })), "KhaiBao"]];
     } catch (e) { wordFiles = []; /* the PDFs still go */ }
   }

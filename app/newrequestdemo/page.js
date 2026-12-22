@@ -8,6 +8,7 @@ import { getCarry, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
 import { REQUEST_KINDS, REQUEST_GROUPS } from "../../lib/requestForm";
 import { REQUEST_TYPES, fieldsForType, platformOptionsForType, YOUTUBE_PLATFORM_NOTE } from "../../lib/artistProfileRequestTypes";
 import { L } from "../../lib/i18n";
+import AfterSendActions from "../../lib/AfterSendActions";
 import { useLang, LangSwitch } from "../../lib/useLang";
 
 export default function NewRequestPage() {
@@ -58,6 +59,7 @@ export default function NewRequestPage() {
       <h1 style={{ fontSize: 26, color: OR }}>{done.updated ? L("Đã cập nhật yêu cầu của bạn") : L("Đã nhận yêu cầu của bạn")}</h1>
       <div style={card}><p style={{ margin: 0 }}>{L("Mã tham chiếu")}: <b style={{ fontSize: 18 }}>{done.code}</b></p>
         <p style={hintS}>{done.emailed ? L("Chúng tôi đã gửi email xác nhận tới địa chỉ bạn nhập.") : L("Chưa gửi được email xác nhận — hãy lưu lại mã trên.")}</p>
+        <AfterSendActions code={done.code} />
         <p style={{ margin: "10px 0 0" }}><a href={`/newrequestdemo/status?code=${encodeURIComponent(done.code)}`} style={{ color: OR, fontWeight: 800 }}>{L("Xem tình trạng yêu cầu →")}</a></p>
         <button type="button" onClick={() => { setDone(null); setF((o) => ({ label: o.label, sender_name: o.sender_name, sender_role: o.sender_role, contact_email: o.contact_email, kind: "", request_type: "", platforms: [], values: {}, proof: "" })); try { const a = new Uint8Array(12); crypto.getRandomValues(a); setInboxKey([...a].map((x) => x.toString(16).padStart(2, "0")).join("")); } catch { /* keep the old key */ } }} style={{ marginTop: 8, padding: "10px 16px", borderRadius: 10, border: "1px solid #ccc", background: "#fff", cursor: "pointer" }}>{L("Gửi yêu cầu khác")}</button></div>
     </div>);

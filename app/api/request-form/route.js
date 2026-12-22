@@ -54,7 +54,7 @@ export async function POST(request) {
   if (error || !data) {
     console.error("request-form insert failed:", error?.message);
     const missing = /relation .* does not exist|Could not find the table/i.test(error?.message || "");
-    return NextResponse.json({ error: missing ? "Hệ thống chưa sẵn sàng (thiếu bảng dữ liệu), vui lòng báo VIEENT." : "Lỗi hệ thống, thử lại sau." }, { status: 500, headers: noStore });
+    return NextResponse.json({ error: (missing ? "Hệ thống chưa sẵn sàng (thiếu bảng dữ liệu), vui lòng báo VIEENT." : "Lỗi hệ thống, thử lại sau.") + (demo ? ` [demo: ${d.kind} — ${String(error?.code || "")} ${String(error?.message || "no row returned").slice(0, 220)}]` : "") }, { status: 500, headers: noStore });   // Round 874 — demo shows the real database reason
   }
   const code = requestCode(data.id), kindName = REQUEST_KINDS[d.kind].vi, title = requestTitle(d);
   const base = process.env.NEXT_PUBLIC_SITE_URL || "https://internal.vieent.com";
