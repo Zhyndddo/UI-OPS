@@ -57,7 +57,9 @@ async function handle(request) {
       if (tab) { const { data: t } = await supabaseAdmin.from("tickets").select("id").eq("tab_id", tab.id).eq("data->>releaseId", rel.did).is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle(); ticketId = t?.id || ""; }
     }
     const mbPic = await picTag(supabaseAdmin, rel.ar_pic_profile_id).catch(() => "");
-    text = mediaBookingText(rel, ticketId, String(b?.variant || "new"), sender, null, mbPic);
+    let mbAnswers = null;   // Round 878 — same form rows as the OPS notice
+    try { const { data: fm } = await supabaseAdmin.from("release_info_forms").select("answers").eq("release_id", releaseId).in("status", ["submitted", "confirmed"]).order("updated_at", { ascending: false }).limit(1).maybeSingle(); mbAnswers = fm?.answers || null; } catch { /* rows are extras */ }
+    text = mediaBookingText(rel, ticketId, String(b?.variant || "new"), sender, null, mbPic, mbAnswers);
   }
   const r = await postNotice(type, text, { onlyIfRouted: true, routes });
   return NextResponse.json(r.ok ? { ok: true, sent: r.sent } : { ok: false, error: r.error }, { status: r.ok ? 200 : 502 });

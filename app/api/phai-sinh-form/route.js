@@ -11,6 +11,7 @@ import { arChatIds } from "../../../lib/tgChats";
 import { songKey, allSongKeys, refCode, findPhaiSinhDuplicates, sendPhaiSinhConfirmation, logPhaiSinhRow, keepPhaiSinhFiles } from "../../../lib/phaiSinhNotify";
 import { isDemoRequest, isDemoRow, DEMO_TG_CHAT } from "../../../lib/demoMode";
 import { buildPullPlan } from "../../../lib/phaiSinhPull";
+import { trackKey } from "../../../lib/trackKey";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -87,5 +88,5 @@ export async function POST(request) {
   };
   // email to the sender + Drive log row + Telegram run at the same time; each is best effort
   const [emailed] = await Promise.all([mailP, logPhaiSinhRow(d, data.id, folderUrl, demo), notice()]);
-  return NextResponse.json({ ok: true, id: data.id, code, emailed }, { headers: noStore });
+  return NextResponse.json({ ok: true, id: data.id, code, emailed, ...(demo ? { k: trackKey(code, data.id) } : {}) }, { headers: noStore });   // Round 878 — demo: signed key for the QR code on the done screen
 }

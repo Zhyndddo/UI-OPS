@@ -4,6 +4,7 @@
 //   Sản phẩm mới /newproject · Bản phái sinh /newphaisinh · Bản chuyển net & kho nhạc /newphaisinh (batch) · Claim TikTok / Report conflict / Profile nghệ sĩ / Booking VSounder -> /newrequest?kind=…
 // The label + sender are carried (EntryFork setCarry) so no flow asks for them again. Behind the page: a tilted, repeating pattern of the VIEENT badge + the card names at 20 %; every card has a "?" tooltip.
 import "../../lib/DemoFetch";
+import TrackingPanel from "../../lib/TrackingPanel";
 import DemoBanner from "../../lib/DemoBanner";
 import { useEffect, useRef, useState } from "react";
 import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
@@ -56,6 +57,7 @@ function Tip({ text }) {
 export default function ArtistsPageZeroDemo() {
   useLang(true);
   const [open, setOpen] = useState(false);   // the card picker popup
+  const [trackRun, setTrackRun] = useState(0);   // Round 878 — "Xem tình trạng" inside the "Tôi có mã" box (embedded tracking, needs code + e-mail)
   const [showCode, setShowCode] = useState(false);   // Round 856 — the "Tôi có mã" section at the top of the page is open
   const [rcode, setRcode] = useState(""); const [remail, setRemail] = useState("");
   const [cerr, setCerr] = useState(""); const [cinfo, setCinfo] = useState(""); const [cbusy, setCbusy] = useState(false);
@@ -160,9 +162,11 @@ export default function ArtistsPageZeroDemo() {
               {lastCode && rcode === lastCode && <p style={{ ...hintS, color: "#9a3412" }}>{L("ⓘ Đang dùng mã phiếu bạn gửi gần nhất ({0}). Muốn sửa phiếu khác, đổi mã trong ô trên.", lastCode)}</p>}
               <p style={hintS}>{L("Mã được kiểm tra với Email liên hệ ở phần Người gửi bên dưới (điền email bạn đã dùng khi gửi). Label / Người gửi bạn điền sẽ được dùng thay cho thông tin cũ; ô nào để trống sẽ lấy từ yêu cầu đã gửi.")}</p>
               <button type="button" disabled={cbusy || !rcode || !c.contact_email} onClick={openByCode} style={{ marginTop: 6, width: "100%", padding: "14px", background: OR, color: "#fff", border: "none", borderRadius: 12, fontSize: 17, fontWeight: 800, cursor: cbusy || !rcode || !c.contact_email ? "not-allowed" : "pointer", opacity: cbusy || !rcode || !c.contact_email ? 0.6 : 1 }}>{cbusy ? L("Đang mở…") : L("Mở để sửa")}</button>
+              <button type="button" disabled={!/^(RQ|PS|RD)-[0-9A-F]{8}$/.test(rcode.trim()) || !c.contact_email} onClick={() => { setCerr(""); setCinfo(""); setTrackRun((n) => n + 1); }} style={{ marginTop: 8, width: "100%", padding: "12px", background: "#fff", color: OR, border: `2px solid ${OR}`, borderRadius: 12, fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", opacity: /^(RQ|PS|RD)-[0-9A-F]{8}$/.test(rcode.trim()) && c.contact_email ? 1 : 0.6 }}>{L("Chỉ xem tình trạng phiếu này")}</button>
+              <TrackingPanel code={rcode.trim()} email={String(c.contact_email || "").trim()} runKey={trackRun} />
               {cerr && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0", fontWeight: 600 }}>{cerr}</div>}
               {cinfo && <div role="status" style={{ background: "#fff6e5", border: "1px solid #f0cf94", color: "#7a4a00", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0" }}>{cinfo}</div>}
-              <p style={hintS}><a href="/newrequestdemo/status" style={{ color: OR, fontWeight: 800 }}>{L("Chỉ muốn xem tình trạng yêu cầu? →")}</a></p>
+              <p style={hintS}><a href="/tracuudemo" style={{ color: OR, fontWeight: 800 }}>{L("Mở trang tra cứu riêng (hoặc quét QR) →")}</a></p>
             </div>)}
         </div>
         <>

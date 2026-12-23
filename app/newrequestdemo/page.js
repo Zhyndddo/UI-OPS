@@ -8,7 +8,7 @@ import { getCarry, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
 import { REQUEST_KINDS, REQUEST_GROUPS } from "../../lib/requestForm";
 import { REQUEST_TYPES, fieldsForType, platformOptionsForType, YOUTUBE_PLATFORM_NOTE } from "../../lib/artistProfileRequestTypes";
 import { L } from "../../lib/i18n";
-import AfterSendActions from "../../lib/AfterSendActions";
+import AfterSendActions, { TrackQR } from "../../lib/AfterSendActions";
 import { useLang, LangSwitch } from "../../lib/useLang";
 
 export default function NewRequestPage() {
@@ -22,6 +22,7 @@ export default function NewRequestPage() {
   const [pickSet, setPickSet] = useState(null);   // Round 859 — ?kinds=a,b,c : a picker on top limited to these request types, the form below follows the pick
   const [editing, setEditing] = useState(null);   // Round 851 — { code, email } while the partner edits a request already sent (from /newrequest/edit)
   const [dup, setDup] = useState(null);           // Round 851 — { code, status, editable } when the server found the same request still open
+  const [extra, setExtra] = useState([]);       // Round 877 — "+ Thêm bài khác": more songs of the SAME request type; each one becomes its own request (own RQ- code)
   const [inboxKey, setInboxKey] = useState("");   // Round 832 — upload session for the optional proof file (Drive _INBOX/<key>)
   useEffect(() => { try { const a = new Uint8Array(12); crypto.getRandomValues(a); setInboxKey([...a].map((x) => x.toString(16).padStart(2, "0")).join("")); } catch { /* upload box stays hidden */ } }, []);
   useEffect(() => {
@@ -35,7 +36,10 @@ export default function NewRequestPage() {
       }
     } catch { /* ignore */ }
   }, []);
+  useEffect(() => { setExtra([]); }, [f.kind]);   // another request type = other fields: start the extra songs again
   const set = (k, v) => setF((o) => ({ ...o, [k]: v }));
+  const setX = (i, k, v) => setExtra((a) => a.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const addSong = () => setExtra((a) => { const kf = (REQUEST_KINDS[f.kind]?.fields || []).filter((fl) => fl.type === "select" && f[fl.key]); const o = {}; kf.forEach((fl) => { o[fl.key] = f[fl.key]; }); return a.length >= 9 ? a : [...a, o]; });
   const setVal = (k, v) => setF((o) => ({ ...o, values: { ...o.values, [k]: v } }));
   const setPer = (k, p, v) => setF((o) => ({ ...o, values: { ...o.values, [k]: { ...(o.values[k] || {}), [p]: v } } }));
   const togglePlat = (p) => setF((o) => ({ ...o, platforms: o.platforms.includes(p) ? o.platforms.filter((x) => x !== p) : [...o.platforms, p] }));
@@ -44,7 +48,7 @@ export default function NewRequestPage() {
     try {
       const r = editing
         ? await fetch("/api/request-form/edit", { method: "POST", headers: { "Content-Type": "application/json", "x-vieent-demo": "1" }, body: JSON.stringify({ action: "save", code: editing.code, email: editing.email, form: { ...f, inbox_key: inboxKey } }) })
-        : await fetch("/api/request-form", { method: "POST", headers: { "Content-Type": "application/json", "x-vieent-demo": "1" }, body: JSON.stringify({ form: { ...f, inbox_key: inboxKey }, force: force === true }) });
+        : await fetch("/api/request-form", { method: "POST", headers: { "Content-Type": "application/json", "x-vieent-demo": "1" }, body: JSON.stringify({ form: { ...f, inbox_key: inboxKey, ...(extra.length && multi ? { extra } : {}) }, force: force === true }) });
       const j = await r.json().catch(() => ({}));
       if (r.status === 409 && j.duplicate) { setDup(j); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ } return; }
       if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
@@ -57,13 +61,18 @@ export default function NewRequestPage() {
     <div className="rf-shell" style={wrap}><style>{LIGHT_PAGE_CSS}</style>
       <b style={{ letterSpacing: 1 }}>VIEENT</b>
       <h1 style={{ fontSize: 26, color: OR }}>{done.updated ? L("Đã cập nhật yêu cầu của bạn") : L("Đã nhận yêu cầu của bạn")}</h1>
-      <div style={card}><p style={{ margin: 0 }}>{L("Mã tham chiếu")}: <b style={{ fontSize: 18 }}>{done.code}</b></p>
+      <div style={card}>{done.items && done.items.length > 1 ? (
+          <div><p style={{ margin: "0 0 6px" }}>{L("Đã tạo")} <b>{done.items.length}</b> {L("phiếu riêng — mỗi bài một mã:")}</p>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>{done.items.map((x) => <li key={x.code} style={{ margin: "3px 0" }}><b style={{ fontSize: 16 }}>{x.code}</b> — {x.title} · <a href={`/tracuudemo?code=${encodeURIComponent(x.code)}${x.k ? "&k=" + encodeURIComponent(x.k) : ""}`} style={{ color: OR, fontWeight: 700 }}>{L("theo dõi")}</a></li>)}</ul></div>
+        ) : <p style={{ margin: 0 }}>{L("Mã tham chiếu")}: <b style={{ fontSize: 18 }}>{done.code}</b></p>}
         <p style={hintS}>{done.emailed ? L("Chúng tôi đã gửi email xác nhận tới địa chỉ bạn nhập.") : L("Chưa gửi được email xác nhận — hãy lưu lại mã trên.")}</p>
         <AfterSendActions code={done.code} />
-        <p style={{ margin: "10px 0 0" }}><a href={`/newrequestdemo/status?code=${encodeURIComponent(done.code)}`} style={{ color: OR, fontWeight: 800 }}>{L("Xem tình trạng yêu cầu →")}</a></p>
+        {done.k && !(done.items && done.items.length > 1) && <TrackQR code={done.code} k={done.k} />}
+        <p style={{ margin: "10px 0 0" }}><a href="/tracuudemo" style={{ color: OR, fontWeight: 800 }}>{L("Xem tình trạng các phiếu đã gửi →")}</a></p>
         <button type="button" onClick={() => { setDone(null); setF((o) => ({ label: o.label, sender_name: o.sender_name, sender_role: o.sender_role, contact_email: o.contact_email, kind: "", request_type: "", platforms: [], values: {}, proof: "" })); try { const a = new Uint8Array(12); crypto.getRandomValues(a); setInboxKey([...a].map((x) => x.toString(16).padStart(2, "0")).join("")); } catch { /* keep the old key */ } }} style={{ marginTop: 8, padding: "10px 16px", borderRadius: 10, border: "1px solid #ccc", background: "#fff", cursor: "pointer" }}>{L("Gửi yêu cầu khác")}</button></div>
     </div>);
   const k = f.kind, K = REQUEST_KINDS[k];
+  const multi = !!K && !K.special && !editing && !["other", "booking_vsounder"].includes(k);   // Round 877 — kinds that are "one song per request"
   const input = (fl, val, on) => fl.type === "textarea" ? <textarea style={{ ...inp, minHeight: fl.max > 1000 ? 100 : 76 }} value={val || ""} maxLength={fl.max || 4000} onChange={(e) => on(e.target.value)} />
     : fl.type === "select" ? <select style={inp} value={val || ""} onChange={(e) => on(e.target.value)}>{["", ...(fl.options || [])].map((o) => <option key={o} value={o}>{o || "—"}</option>)}</select>
     : <input style={inp} value={val || ""} maxLength={fl.max || 300} onChange={(e) => on(e.target.value)} />;
@@ -125,8 +134,21 @@ export default function NewRequestPage() {
         </div>)}
       {K && !K.special && (
         <div style={card}>
-          <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L(K.vi)}</h2>
+          <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L(K.vi)}{multi && extra.length ? ` — ${L("Bài")} 1` : ""}</h2>
           {K.fields.filter((fl) => !fl.showIf || f[fl.showIf.key] === fl.showIf.equals).map((fl) => <Field key={fl.key} label={`${L(fl.label)}${fl.required ? " *" : ""}`}>{input(fl, f[fl.key], (v) => set(fl.key, v))}</Field>)}
+        </div>)}
+      {multi && extra.map((x, i) => (
+        <div key={i} style={card}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L(K.vi)} — {L("Bài")} {i + 2}</h2>
+            <button type="button" onClick={() => setExtra((a) => a.filter((_, j) => j !== i))} style={{ border: "1px solid #ddd", background: "#fff", borderRadius: 8, padding: "5px 11px", cursor: "pointer", fontFamily: "inherit", fontWeight: 700, fontSize: 13.5 }}>{L("Xoá bài")}</button>
+          </div>
+          {K.fields.filter((fl) => !fl.showIf || x[fl.showIf.key] === fl.showIf.equals || f[fl.showIf.key] === fl.showIf.equals).map((fl) => <Field key={fl.key} label={`${L(fl.label)}${fl.required ? " *" : ""}`}>{input(fl, x[fl.key] || "", (v) => setX(i, fl.key, v))}</Field>)}
+        </div>))}
+      {multi && extra.length < 9 && (
+        <div style={{ margin: "0 0 12px" }}>
+          <button type="button" onClick={addSong} style={{ width: "100%", padding: "12px 14px", borderRadius: 12, border: `2px dashed ${OR}`, background: "#fff", color: OR, fontWeight: 800, fontSize: 15, cursor: "pointer", fontFamily: "inherit" }}>+ {L("Thêm bài khác")}</button>
+          <p style={{ ...hintS, margin: "6px 0 0" }}>{L("Mỗi bài là một phiếu riêng, có mã riêng. Người gửi, label và minh chứng dùng chung.")}</p>
         </div>)}
       {K && inboxKey && (
         <div style={card}>
@@ -134,7 +156,7 @@ export default function NewRequestPage() {
         </div>)}
       {dup && (
         <div role="alert" style={{ background: "#fff6e5", border: "1px solid #f0cf94", color: "#7a4a00", borderRadius: 12, padding: "14px 16px", margin: "0 0 12px" }}>
-          <b>{L("Bạn đã gửi yêu cầu tương tự và chưa xử lý xong.")}</b> {L("Mã")}: <b>{dup.code}</b>
+          <b>{L("Bạn đã gửi yêu cầu tương tự và chưa xử lý xong.")}</b>{dup.songNo > 1 ? ` (${L("Bài")} ${dup.songNo}${dup.songTitle ? ": " + dup.songTitle : ""})` : ""} {L("Mã")}: <b>{dup.code}</b>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
             {dup.editable && <a href={`/newrequestdemo/edit?code=${encodeURIComponent(dup.code)}`} style={{ padding: "9px 14px", background: OR, color: "#fff", borderRadius: 10, fontWeight: 800, textDecoration: "none" }}>{L("Sửa yêu cầu đó")}</a>}
             <a href={`/newrequestdemo/status?code=${encodeURIComponent(dup.code)}`} style={{ padding: "9px 14px", border: `2px solid ${OR}`, color: OR, borderRadius: 10, fontWeight: 800, textDecoration: "none" }}>{L("Xem tình trạng")}</a>
