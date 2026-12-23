@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import PictureRender from "../../lib/PictureRender";
+import QrMaker from "../../lib/QrMaker";
 
 // Round 570 — PUBLIC Picture render (no login, like the public channel page). Visitors need the shared access code.
 // Not wrapped in AppShell on purpose. Nothing is written to the database; pictures go to Drive via /api/picture-render-public.
@@ -48,14 +49,14 @@ export default function PublicPicturePage() {
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--text)", padding: "24px 16px" }}>
       <div style={{ maxWidth: 900, margin: "0 auto" }}>
-        <h1 style={{ fontSize: 20, margin: "0 0 16px" }}>Picture render</h1>
+        <h1 style={{ fontSize: 20, margin: "0 0 16px" }}>{tpl === "qr" ? "QR code" : "Picture render"}</h1>
         {code ? (
           <>
             <button type="button" onClick={changeCode}
               style={{ margin: "0 0 12px", padding: "5px 12px", fontSize: 12.5, fontWeight: 700, borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-card)", color: "inherit", cursor: "pointer" }}>
               ← Use another code
             </button>
-            <PictureRender key={tpl} publicCode={code} templateId={tpl} />
+            {tpl === "qr" ? <QrMaker publicCode={code} /> : <PictureRender key={tpl} publicCode={code} templateId={tpl} />}
           </>
         ) : (
           <form onSubmit={submit} style={{ maxWidth: 360 }}>

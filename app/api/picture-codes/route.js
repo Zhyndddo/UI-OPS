@@ -1,7 +1,7 @@
 // Round 849 — staff (admin / dev) manage the /picture access codes: list, add, switch off/on, delete.
 import { NextResponse } from "next/server";
 import { supabaseAdmin, getCallerProfile } from "../../../lib/supabaseAdmin";
-import { PICTURE_TEMPLATES } from "../../../lib/pictureRenderConfig";
+import { CODE_TEMPLATES } from "../../../lib/pictureRenderConfig";
 
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store" };
@@ -27,7 +27,7 @@ export async function POST(request) {
   let b = {}; try { b = await request.json(); } catch (e) { /* empty */ }
   const code = String(b.code || "").trim();
   if (b.action === "add") {
-    if (!PICTURE_TEMPLATES.some((t) => t.id === b.template_id)) return NextResponse.json({ error: "Unknown template." }, { status: 400, headers: noStore });
+    if (!CODE_TEMPLATES.some((t) => t.id === b.template_id)) return NextResponse.json({ error: "Unknown template." }, { status: 400, headers: noStore });
     const use = code || makeCode();
     if (!/^[A-Za-z0-9._-]{4,40}$/.test(use)) return NextResponse.json({ error: "Code: 4-40 letters, digits, . _ - (no spaces)." }, { status: 400, headers: noStore });
     const { error } = await supabaseAdmin.from("picture_codes").insert({ code: use, template_id: b.template_id, label: String(b.label || "").trim().slice(0, 120) || null, created_by: String(g.caller.email || g.caller.name || g.caller.role || "").slice(0, 120) });

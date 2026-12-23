@@ -39,6 +39,7 @@ export async function POST(request) {
     return NextResponse.json({ error: "Wrong access code." }, { status: 401, headers: noStore });
   }
   if (request.headers.get("x-check") === "1") return NextResponse.json({ ok: true, template: tplId }, { headers: noStore });
+  if (tplId === "qr") return NextResponse.json({ error: "This code opens the QR maker, not picture saving." }, { status: 403, headers: noStore });   // Round 879
 
   if (count("up:" + ip) >= LIMIT_UPLOADS_PER_IP || count("up:all") >= LIMIT_UPLOADS_GLOBAL)
     return NextResponse.json({ error: "Too many pictures saved to Drive just now. Your downloads still work; wait a few minutes to save more." }, { status: 429, headers: noStore });
