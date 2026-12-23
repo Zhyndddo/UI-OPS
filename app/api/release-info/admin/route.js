@@ -85,7 +85,7 @@ export async function POST(request) {
   }
   // confirm: fill EMPTY release fields only. Round 778: the same plan is shown by action "preview" (nothing written) so AR sees what will be filled before confirming.
   const a = row.answers || {};
-  let relRes = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, credit_producer, credit_mixer, credit_lyricist, canva_status, label, single_album_ep").eq("id", row.release_id).maybeSingle();   // Round 803 (+ Round 808: canva_status = MV type): credit_lyricist (falls back when the SQL has not run)
+  let relRes = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, credit_producer, credit_mixer, credit_lyricist, canva_status, label, single_album_ep, feature_artist").eq("id", row.release_id).maybeSingle();   // Round 881: + feature_artist. Round 803 (+ Round 808: canva_status = MV type): credit_lyricist (falls back when the SQL has not run)
   if (relRes.error) relRes = await supabaseAdmin.from("releases").select("id, genre, release_date, release_time, publishing_composer, credit_producer, credit_mixer, label, single_album_ep").eq("id", row.release_id).maybeSingle();
   const rel = relRes.data;
   if (rel) {   // Round 836 — optional columns (sql/pending/add-round836-lyrics-preview-columns.sql); missing = skipped
@@ -116,6 +116,7 @@ export async function POST(request) {
       const lyTxt = String(a.lyrics || "").trim();
       if (lyTxt && !(a.tracks || []).length) await want("lyrics_text", "Lyrics", lyTxt.slice(0, 20000), rel.lyrics_text);
     }
+    if ("feature_artist" in rel) await want("feature_artist", "Feature artist", String(a.featuring || "").trim(), rel.feature_artist);   // Round 881 — the form's featuring was never copied to the product
     if ("canva_status" in rel) await want("canva_status", "Loại MV (MV type)", a.mv_type, rel.canva_status);   // Round 808 — the product page / Pre-release picker field
   }
   // Round 709 — EP / Album: the tracklist the artist typed goes into the product's tracks (release_tracks). Never overwrites: no tracks yet -> add them;

@@ -696,6 +696,15 @@ export default function ReleaseDetailPage() {
   // useful to default.
   const artistProfileArtistTags = [...new Set([...(form?.main_artist_tags || []), ...(form?.feature_artist_tags || [])])];
 
+  // Round 880 — the fixed header shows the product on TWO lines: line 1 = title, line 2 = main artist (+ " ft. " feature artist when there is one)
+  const featureNames = ((form?.feature_artist_tags && form.feature_artist_tags.length ? form.feature_artist_tags.join(", ") : String(form?.feature_artist || "")) || "").trim();
+  const headerTitleLines = (
+    <>
+      <span style={{ display: "block" }}>{form?.title}</span>
+      <span style={{ display: "block", fontSize: "0.62em", fontWeight: 600, lineHeight: 1.3, marginTop: 2, color: "var(--text-faint)" }}>{form?.main_artist}{featureNames ? ` ft. ${featureNames}` : ""}</span>
+    </>
+  );
+
   // Clicking the "artist request package changed" notification links here
   // with ?focus=media_booking — jump straight to the tab and scroll the
   // package section into view instead of leaving AR to find it themselves.
@@ -2038,12 +2047,12 @@ export default function ReleaseDetailPage() {
                   title={firstUrl(form.link_lbm)}
                 >
                   <h1 className={styles.title} style={{ marginBottom: 4, color: "inherit" }}>
-                    {form.title} — {form.main_artist}
+                    {headerTitleLines}
                   </h1>
                 </a>
               ) : (
                 <h1 className={styles.title} style={{ marginBottom: 4 }}>
-                  {form.title} — {form.main_artist}
+                  {headerTitleLines}
                 </h1>
               )}
               {/* Round 86 item 5 — product tag pills, right next to the Name row */}
