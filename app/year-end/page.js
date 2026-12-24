@@ -6,6 +6,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { useAuth } from "../../lib/AuthContext";
 import { yearEndSheets } from "../../lib/yearEndSheets";
 import { shortCount } from "../../lib/yearEnd";
+import { Donut, YearWheel, yearEndInsights } from "../../lib/YearEndCharts";
 
 // Round 808 — year-end wrap-up report (dev only). Builds every number from the app's own data and exports the VIEENT ON RECORD workbook.
 const card = { background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 12, padding: 14, marginBottom: 14 };
@@ -256,6 +257,25 @@ export default function YearEndPage() {
             )}
             {tab === "visual" && (
               <div style={card}>
+                <YearWheel title="Bánh xe 12 tháng (số dự án mỗi tháng)" byMonth={o.byMonth} />
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: "6px 24px" }}>
+                  <Donut title="Nhóm thể loại" unit="dự án" rows={o.groups.map((g) => ({ k: g.k, v: g.count }))} />
+                  <Donut title="Định dạng" unit="dự án" rows={[{ k: "Single", v: o.single }, { k: "EP", v: o.ep }, { k: "Album", v: o.album }]} />
+                  <Donut title="Nghệ sĩ cũ / mới" unit="nghệ sĩ" rows={[{ k: "Đã phát hành trước đó", v: o.artistsOld }, { k: "Mới", v: o.artistsNew }]} />
+                  <Donut title="Label" unit="dự án" rows={(o.labels || []).map((g) => ({ k: g.k, v: g.count }))} />
+                  {data.lbm?.stream?.rows?.length > 0 && <Donut title="Top 5 sản phẩm theo Stream so với phần còn lại (LabelMaster)" unit="streams" note="Chỉ gồm các sản phẩm đã lấy số ở tab Dữ liệu." rows={[...data.lbm.stream.rows.slice(0, 5).map((r) => ({ k: `${r.title} · ${r.artist}`, v: r.streams })), { k: "Phần còn lại", v: Math.max(0, (data.lbm.stream.total || 0) - data.lbm.stream.rows.slice(0, 5).reduce((t, r) => t + r.streams, 0)), other: true }]} />}
+                </div>
+                <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, margin: "6px 0 18px" }}>
+                  <h4 style={{ margin: "0 0 4px" }}>Gợi ý quyết định từ các con số</h4>
+                  <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 8 }}>Số liệu tự tính từ báo cáo hiện tại; phần "Nên cân nhắc" chỉ là gợi ý cho cuộc họp, không phải kết luận.</div>
+                  {yearEndInsights(data).map((x, i) => (
+                    <div key={i} style={{ padding: "8px 0", borderTop: i ? "1px solid var(--border)" : "none" }}>
+                      <div style={{ fontWeight: 800, fontSize: 13.5 }}>{x.title}</div>
+                      <div style={{ fontSize: 13, margin: "2px 0" }}>{x.fact}</div>
+                      <div style={{ fontSize: 13, color: "var(--text-dim, var(--text-faint))" }}><b>Nên cân nhắc:</b> {x.decision}</div>
+                    </div>
+                  ))}
+                </div>
                 <Bars title="Số dự án theo tháng" rows={o.byMonth.map((m) => ({ k: `Tháng ${m.m}`, v: m.count }))} />
                 <Bars title="Nhóm thể loại" rows={o.groups.map((g) => ({ k: g.k, v: g.count, label: `${g.count} (${g.pct}%)` }))} />
                 <Bars title="Top 10 nghệ sĩ theo số dự án" rows={[...data.artist.top].sort((a, b) => b.releases - a.releases).slice(0, 10).map((a) => ({ k: a.name, v: a.releases }))} />
