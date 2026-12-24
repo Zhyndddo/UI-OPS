@@ -36,7 +36,6 @@ export default function SantaHostPage() {
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState("list");       // list | board
   const [flipped, setFlipped] = useState({});     // id -> true
-  const [boards, setBoards] = useState([]);       // [{ hunt, k }] — signed keys of the public card board
 
   const base = typeof window !== "undefined" ? window.location.origin : "";
   const linkOf = useCallback((g) => `${base}/santa/${g.code}`, [base]);
@@ -46,7 +45,7 @@ export default function SantaHostPage() {
     try {
       const r = await noelFetch("/api/santa"); const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
-      setGifts(j.gifts || []); setBoards(j.boards || []);
+      setGifts(j.gifts || []);
     } catch (e) { setErr(e.message); }
     setLoading(false);
   }, []);
@@ -120,12 +119,10 @@ export default function SantaHostPage() {
           <button type="button" style={btn(view === "list")} onClick={() => setView("list")}>Danh sách</button>
           <button type="button" style={btn(view === "board")} onClick={() => setView("board")}>Bàn thẻ</button>
           {view === "board" && gifts.length > 0 && <button type="button" style={btn(false)} onClick={() => setFlipped(allFlipped ? {} : Object.fromEntries(gifts.map((g) => [g.id, true])))}>{allFlipped ? "Úp tất cả" : "Lật tất cả"}</button>}
-          {boards.map((b) => (
-            <span key={b.k} style={{ display: "inline-flex", gap: 4 }}>
-              <a href={`/santa/board?k=${encodeURIComponent(b.k)}`} target="_blank" rel="noreferrer" style={{ ...btn(false), textDecoration: "none" }}>Mở bàn thẻ{b.hunt ? ` “${b.hunt}”` : ""} ↗</a>
-              <button type="button" style={btn(false)} onClick={() => navigator.clipboard?.writeText(`${base}/santa/board?k=${encodeURIComponent(b.k)}`)}>Chép link bàn thẻ</button>
-            </span>
-          ))}
+          <span style={{ display: "inline-flex", gap: 4 }}>
+            <a href="/santa/board" target="_blank" rel="noreferrer" style={{ ...btn(false), textDecoration: "none" }}>Mở bàn thẻ ↗</a>
+            <button type="button" style={btn(false)} onClick={() => navigator.clipboard?.writeText(`${base}/santa/board`)}>Chép link bàn thẻ</button>
+          </span>
           <span style={{ marginLeft: "auto", fontSize: 13, color: "var(--text-faint, #777)" }}>{gifts.length} món · đã tìm {found}</span>
         </div>
 

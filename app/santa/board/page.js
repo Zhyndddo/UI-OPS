@@ -25,8 +25,7 @@ export default function SantaBoardPage() {
     } catch { setErr("Không mở được bàn thẻ. Thử lại nhé."); }
   }
   useEffect(() => {
-    try { key.current = new URLSearchParams(window.location.search).get("k") || ""; } catch { key.current = ""; }
-    if (!key.current) { setErr("Link bàn thẻ không hợp lệ."); return; }
+    try { key.current = new URLSearchParams(window.location.search).get("k") || "all"; } catch { key.current = "all"; }   // no key = the shared board with every gift
     load();
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -35,6 +35,11 @@ export async function GET(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   if (throttled(request)) return bad("Thử lại sau ít phút.", 429);
   const sp = new URL(request.url).searchParams;
+  if (sp.get("board") === "all") {   // the shared board (/santa/board): every gift, oldest first, one hunt at a time is the normal use
+    const { data: rows } = await supabaseAdmin.from("santa_gifts").select("code, hunt, found_at").order("created_at", { ascending: true }).limit(300);
+    const hunts = [...new Set((rows || []).map((r) => r.hunt || "").filter(Boolean))];
+    return NextResponse.json({ hunt: hunts.length === 1 ? hunts[0] : "", gifts: (rows || []).map((r, i) => ({ n: i + 1, code: r.code, found: !!r.found_at })) }, { headers: noStore });
+  }
   if (sp.get("board")) {
     const b = unsign(sp.get("board"), "santa-board");
     if (!b || typeof b.u !== "string") return bad("Link bàn thẻ không hợp lệ.", 404);
