@@ -1,8 +1,10 @@
 // Round 882 — Secret Santa gift hunt, PLAYER side (no sign-in; the 20-hex code in the QR is the key).
 //   GET ?code=…  -> { wish, photoUrl, found, foundBy, progress:{ found, total, hunt } }   (nothing about other gifts except the counter)
+//   GET ?board=<signed key> -> { hunt, gifts:[{ n, code, found }] } (the public card board: every card of one host + hunt, QR = /santa/<code>)
 //   POST { code, name? } -> marks the gift as found (first scan wins; later calls just return the state)
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
+import { unsign } from "../../../lib/rightsOtp";
 
 export const dynamic = "force-dynamic";
 const noStore = { "Cache-Control": "no-store" };
@@ -32,7 +34,14 @@ const SEL = "id, wish, hunt, photo_path, created_by, found_at, found_by";
 export async function GET(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   if (throttled(request)) return bad("Thử lại sau ít phút.", 429);
-  const code = new URL(request.url).searchParams.get("code");
+  const sp = new URL(request.url).searchParams;
+  if (sp.get("board")) {
+    const b = unsign(sp.get("board"), "santa-board");
+    if (!b || typeof b.u !== "string") return bad("Link bàn thẻ không hợp lệ.", 404);
+    const { data: rows } = await supabaseAdmin.from("santa_gifts").select("code, found_at").eq("created_by", b.u).eq("hunt", String(b.h || "")).order("created_at", { ascending: true }).limit(300);
+    return NextResponse.json({ hunt: String(b.h || ""), gifts: (rows || []).map((r, i) => ({ n: i + 1, code: r.code, found: !!r.found_at })) }, { headers: noStore });
+  }
+  const code = sp.get("code");
   if (!okCode(code)) return bad("Mã không hợp lệ.", 404);
   const { data } = await supabaseAdmin.from("santa_gifts").select(SEL).eq("code", code).maybeSingle();
   if (!data) return bad("Không tìm thấy món quà này.", 404);

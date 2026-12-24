@@ -1,11 +1,12 @@
 // Round 882 — Secret Santa gift hunt, HOST side (signed in).
-//   GET                      -> my gifts [{ id, code, hunt, wish, photoUrl, foundAt, foundBy }] (admins also see everyone's)
+//   GET                      -> { gifts:[{ id, code, hunt, wish, photoUrl, foundAt, foundBy }], boards:[{ hunt, k }] } (admins also see everyone's gifts; boards = signed keys for the public card board /santa/board?k=…)
 //   POST { action:"create", wish, photo, hunt } | { action:"update", id, wish, photo?, hunt? } | { action:"delete", id } | { action:"reset", id } (clears "found")
 // Pictures: small JPEG data-URL from the browser -> private Storage bucket santa-gifts (signed URLs for display, never stored in the table).
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { supabaseAdmin, getCallerProfile } from "../../../lib/supabaseAdmin";
 import { isAdminOrAbove } from "../../../lib/permissions";
+import { sign } from "../../../lib/rightsOtp";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -37,7 +38,9 @@ export async function GET(request) {
   const paths = (data || []).map((r) => r.photo_path).filter(Boolean);
   const signed = paths.length ? (await supabaseAdmin.storage.from(BUCKET).createSignedUrls(paths, 3600)).data || [] : [];
   const url = new Map(signed.map((x) => [x.path, x.signedUrl]));
-  return NextResponse.json({ gifts: (data || []).map((r) => ({ id: r.id, code: r.code, hunt: r.hunt, wish: r.wish, photoUrl: r.photo_path ? url.get(r.photo_path) || null : null, foundAt: r.found_at, foundBy: r.found_by, mine: r.created_by === caller.id })) }, { headers: noStore });
+  const boards = []; const seenB = new Set();
+  for (const r of data || []) { if (r.created_by !== caller.id) continue; const h = r.hunt || ""; if (seenB.has(h)) continue; seenB.add(h); boards.push({ hunt: h, k: sign({ u: caller.id, h }, "santa-board") }); }
+  return NextResponse.json({ boards, gifts: (data || []).map((r) => ({ id: r.id, code: r.code, hunt: r.hunt, wish: r.wish, photoUrl: r.photo_path ? url.get(r.photo_path) || null : null, foundAt: r.found_at, foundBy: r.found_by, mine: r.created_by === caller.id })) }, { headers: noStore });
 }
 
 export async function POST(request) {
