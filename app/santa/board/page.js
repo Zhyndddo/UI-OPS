@@ -56,7 +56,7 @@ export default function SantaBoardPage() {
     <div style={{ minHeight: "100vh", background: `radial-gradient(circle at 50% -10%,#b3261e,${RED} 55%,#5e0f09)`, color: "#fff", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif", padding: "20px 14px 40px" }}>
       <div style={{ maxWidth: 1000, margin: "0 auto" }}>
         <div style={{ textAlign: "center", marginBottom: 14 }}>
-          <div style={{ fontFamily: "Georgia,serif", fontSize: 28, fontWeight: 700, color: GOLD, letterSpacing: 1 }}>Secret Santa{data?.hunt ? ` · ${data.hunt}` : ""}</div>
+          <div style={{ fontFamily: "Georgia,serif", fontSize: 28, fontWeight: 700, color: GOLD, letterSpacing: 1 }}>Secret Santa{data?.hunt && data.hunt.toLowerCase() !== "secret santa" ? ` · ${data.hunt}` : ""}</div>
           <div style={{ fontSize: 14, opacity: 0.9, marginTop: 4 }}>Chọn một lá thư để mở</div>
           {gifts.length > 0 && <div style={{ fontSize: 12, marginTop: 4, color: GOLD }}>Đã tìm {foundN}/{gifts.length}</div>}
         </div>
@@ -64,11 +64,12 @@ export default function SantaBoardPage() {
         {!data && !err && <p style={{ textAlign: "center", opacity: 0.8 }}>Đang mở bàn thẻ…</p>}
         {data && gifts.length === 0 && <p style={{ textAlign: "center", opacity: 0.8 }}>Chưa có món quà nào trong cuộc chơi này.</p>}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(130px,1fr))", gap: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 14 }}>
           {gifts.map((g) => (
-            <button key={g.code} type="button" onClick={() => setSel(g)} aria-label={`Mở thẻ ${g.n}`} style={{ position: "relative", paddingTop: "150%", border: `2px solid ${GOLD}`, borderRadius: 14, cursor: "pointer", backgroundImage: "url(/santa/hoho.jpg)", backgroundSize: "cover", backgroundPosition: "center", boxShadow: "0 6px 18px rgba(0,0,0,.45)", opacity: g.found ? 0.55 : 1, padding: 0 }}>
+            <div key={g.code} role="button" tabIndex={0} onClick={() => setSel(g)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSel(g); } }} aria-label={`Mở thẻ ${g.n}`}
+              style={{ position: "relative", width: "100%", aspectRatio: "520 / 646", borderRadius: 10, cursor: "pointer", backgroundImage: "url(/santa/hoho-card.jpg)", backgroundSize: "100% 100%", boxShadow: "0 6px 18px rgba(0,0,0,.45)", opacity: g.found ? 0.5 : 1, overflow: "hidden" }}>
               {g.found && <span style={{ position: "absolute", right: 8, top: 8, background: "#1f7a4d", color: "#fff", borderRadius: 999, padding: "1px 8px", fontSize: 12, fontWeight: 800 }}>✔</span>}
-            </button>
+            </div>
           ))}
         </div>
       </div>
