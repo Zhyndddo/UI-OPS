@@ -11,6 +11,7 @@ import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
 import { getLastSent } from "../../lib/AfterSendActions";
 import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
 import { getCarry, setCarry, EMAIL_RE, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
+import { AiWarningDialog } from "../../lib/ReleaseIntroStep";
 import { L } from "../../lib/i18n";
 import { useLang, LangSwitch } from "../../lib/useLang";
 
@@ -64,6 +65,7 @@ export default function ArtistsPageZeroDemo() {
   const [c, setC] = useState({ label: "", sender_name: "", sender_role: "", contact_email: "" });
   const [matched, setMatched] = useState(false);
   const [err, setErr] = useState("");
+  const [aiHref, setAiHref] = useState("");   // Round 887 — the AI-music warning shows before the "Gửi nhạc" card opens; this is where it goes on "Tôi đã hiểu"
   useEffect(() => { const saved = getCarry(); if (saved) setC((o) => ({ ...o, ...saved })); }, []);
   // Round 874 — after a form was sent: "Sửa phiếu vừa gửi" opens this page with ?code=; otherwise the box offers the latest code sent from this browser (the sender can change it)
   const [lastCode, setLastCode] = useState("");
@@ -125,10 +127,11 @@ export default function ArtistsPageZeroDemo() {
       throw new Error(L("Mã không đúng dạng. Mã bắt đầu bằng RQ-, PS- hoặc RD- (xem trong email xác nhận)."));
     } catch (e) { setCerr(e.message); } finally { setCbusy(false); }
   }
-  function pick(e) {   // a card = a normal link; check the sender block first and carry it
+  function pick(e, aiTo = "") {   // a card = a normal link; check the sender block first and carry it
     const p = problem();
     if (p) { e.preventDefault(); setErr(p); setOpen(false); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ } return; }
     setCarry(c);
+    if (aiTo) { e.preventDefault(); setAiHref(aiTo); }   // "Gửi nhạc" = uploading music: show the AI policy warning first
   }
   const wrap = { maxWidth: 760, margin: "0 auto", padding: "18px 14px 60px", fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif", color: "#222", position: "relative", zIndex: 1 };
   return (
@@ -197,7 +200,7 @@ export default function ArtistsPageZeroDemo() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
                 {CARDS.map(([k, title, sub, href, tip], i) => (
                   <div key={k} className="vf-card" style={{ position: "relative", animation: "vfUp .55s cubic-bezier(.2,.8,.2,1) both", animationDelay: `${i * 70}ms` }}>
-                    <a href={href} onClick={pick} title={L(tip)} style={{ display: "block", textDecoration: "none", color: "inherit", padding: "16px 44px 16px 18px", borderRadius: 16, border: "2px solid #ddd", background: "#fff", height: "100%", boxSizing: "border-box" }}>
+                    <a href={href} onClick={(e) => pick(e, k === "music" ? href : "")} title={L(tip)} style={{ display: "block", textDecoration: "none", color: "inherit", padding: "16px 44px 16px 18px", borderRadius: 16, border: "2px solid #ddd", background: "#fff", height: "100%", boxSizing: "border-box" }}>
                       <div style={{ fontSize: 18, fontWeight: 800, color: OR }}>{L(title)}</div>
                       <div style={{ fontSize: 13.5, color: "#555", marginTop: 4, lineHeight: 1.45 }}>{L(sub)}</div>
                     </a>
@@ -209,6 +212,7 @@ export default function ArtistsPageZeroDemo() {
         )}
         </>
       </div>
+      {aiHref && <AiWarningDialog onBack={() => setAiHref("")} onContinue={() => { window.location.href = aiHref; }} />}
     </>
   );
 }
