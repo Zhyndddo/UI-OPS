@@ -11,7 +11,7 @@ const qrUrl = (link) => { const q = qrcode(0, "M"); q.addData(link); q.make(); r
 export default function SantaBoardPage() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
-  const [flipped, setFlipped] = useState({});
+  const [sel, setSel] = useState(null);        // the opened card { n, code, found }
   const [open, setOpen] = useState(null);      // { n, code, loading, gift, err }
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,43 +51,40 @@ export default function SantaBoardPage() {
 
   const gifts = data?.gifts || [];
   const foundN = gifts.filter((g) => g.found).length;
-  const allUp = gifts.length > 0 && gifts.every((g) => flipped[g.code]);
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const face = { position: "absolute", inset: 0, backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", borderRadius: 14, overflow: "hidden" };
 
   return (
     <div style={{ minHeight: "100vh", background: `radial-gradient(circle at 50% -10%,#b3261e,${RED} 55%,#5e0f09)`, color: "#fff", fontFamily: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif", padding: "20px 14px 40px" }}>
       <div style={{ maxWidth: 1000, margin: "0 auto" }}>
         <div style={{ textAlign: "center", marginBottom: 14 }}>
           <div style={{ fontFamily: "Georgia,serif", fontSize: 28, fontWeight: 700, color: GOLD, letterSpacing: 1 }}>Secret Santa{data?.hunt ? ` · ${data.hunt}` : ""}</div>
-          <div style={{ fontSize: 14, opacity: 0.9, marginTop: 4 }}>Chọn một lá thư, bấm để lật và quét mã QR. Không quét được thì bấm “Xem ảnh”.</div>
-          {gifts.length > 0 && <div style={{ fontSize: 13, marginTop: 6, color: GOLD }}>Đã tìm {foundN}/{gifts.length} món quà</div>}
-          {gifts.length > 0 && <button type="button" onClick={() => setFlipped(allUp ? {} : Object.fromEntries(gifts.map((g) => [g.code, true])))} style={{ marginTop: 8, padding: "6px 14px", borderRadius: 999, border: `1px solid ${GOLD}`, background: "transparent", color: GOLD, fontWeight: 700, cursor: "pointer" }}>{allUp ? "Úp tất cả" : "Lật tất cả"}</button>}
+          <div style={{ fontSize: 14, opacity: 0.9, marginTop: 4 }}>Chọn một lá thư để mở</div>
+          {gifts.length > 0 && <div style={{ fontSize: 12, marginTop: 4, color: GOLD }}>Đã tìm {foundN}/{gifts.length}</div>}
         </div>
         {err && <p style={{ textAlign: "center", color: "#ffd2cd" }}>{err}</p>}
         {!data && !err && <p style={{ textAlign: "center", opacity: 0.8 }}>Đang mở bàn thẻ…</p>}
         {data && gifts.length === 0 && <p style={{ textAlign: "center", opacity: 0.8 }}>Chưa có món quà nào trong cuộc chơi này.</p>}
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 16 }}>
-          {gifts.map((g) => {
-            const up = !!flipped[g.code];
-            return (
-              <div key={g.code} style={{ perspective: 900 }}>
-                <div onClick={() => setFlipped((o) => ({ ...o, [g.code]: !o[g.code] }))} style={{ position: "relative", paddingTop: "150%", cursor: "pointer", transformStyle: "preserve-3d", transition: "transform .6s", transform: up ? "rotateY(180deg)" : "none" }}>
-                  <div style={{ ...face, backgroundImage: "url(/santa/hoho.jpg)", backgroundSize: "cover", backgroundPosition: "center", boxShadow: "0 6px 18px rgba(0,0,0,.45)", border: `2px solid ${GOLD}` }}>
-                    <div style={{ position: "absolute", left: 8, bottom: 8, background: "rgba(90,12,8,.82)", color: GOLD, borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 800 }}>#{g.n}{g.found ? " ✔" : ""}</div>
-                  </div>
-                  <div style={{ ...face, transform: "rotateY(180deg)", background: "#fff8e6", border: `3px solid ${g.found ? "#1f7a4d" : GOLD}`, color: "#3a1410", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 8, boxShadow: "0 6px 18px rgba(0,0,0,.45)" }}>
-                    <img src={qrUrl(`${origin}/santa/${g.code}`)} alt={`QR quà ${g.n}`} style={{ width: "86%", imageRendering: "pixelated" }} />
-                    <div style={{ fontSize: 12, fontWeight: 800, marginTop: 4 }}>Quà #{g.n}{g.found ? " ✔ đã tìm" : ""}</div>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); showPhoto(g); }} style={{ marginTop: 6, padding: "6px 10px", borderRadius: 8, border: "none", background: RED, color: "#fff", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>Không quét được? Xem ảnh</button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(130px,1fr))", gap: 14 }}>
+          {gifts.map((g) => (
+            <button key={g.code} type="button" onClick={() => setSel(g)} aria-label={`Mở thẻ ${g.n}`} style={{ position: "relative", paddingTop: "150%", border: `2px solid ${GOLD}`, borderRadius: 14, cursor: "pointer", backgroundImage: "url(/santa/hoho.jpg)", backgroundSize: "cover", backgroundPosition: "center", boxShadow: "0 6px 18px rgba(0,0,0,.45)", opacity: g.found ? 0.55 : 1, padding: 0 }}>
+              {g.found && <span style={{ position: "absolute", right: 8, top: 8, background: "#1f7a4d", color: "#fff", borderRadius: 999, padding: "1px 8px", fontSize: 12, fontWeight: 800 }}>✔</span>}
+            </button>
+          ))}
         </div>
       </div>
+
+      {sel && !open && (
+        <div onClick={() => setSel(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 14, zIndex: 40, perspective: 1000 }}>
+          <style>{"@keyframes santaFlip{from{transform:rotateY(180deg) scale(.7);opacity:.2}to{transform:none;opacity:1}}"}</style>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 320, background: "#fff8e6", color: "#3a1410", borderRadius: 18, border: `4px solid ${GOLD}`, padding: 16, textAlign: "center", boxShadow: "0 10px 40px rgba(0,0,0,.6)", animation: "santaFlip .55s ease-out" }}>
+            <img src={qrUrl(`${origin}/santa/${sel.code}`)} alt={`QR quà ${sel.n}`} style={{ width: "100%", imageRendering: "pixelated" }} />
+            <div style={{ fontWeight: 800, marginTop: 6 }}>Quà #{sel.n}{sel.found ? " ✔ đã tìm" : ""}</div>
+            <button type="button" onClick={() => showPhoto(sel)} style={{ marginTop: 10, width: "100%", padding: "10px 12px", borderRadius: 10, border: "none", background: RED, color: "#fff", fontWeight: 800, cursor: "pointer" }}>Không quét được? Xem ảnh</button>
+            <button type="button" onClick={() => setSel(null)} style={{ marginTop: 8, width: "100%", padding: 9, borderRadius: 10, border: "1px solid #d8c9a0", background: "transparent", cursor: "pointer", fontWeight: 700 }}>Đóng</button>
+          </div>
+        </div>
+      )}
 
       {open && (
         <div onClick={() => setOpen(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.7)", display: "flex", alignItems: "center", justifyContent: "center", padding: 14, zIndex: 50 }}>
