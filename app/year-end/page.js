@@ -64,6 +64,11 @@ export default function YearEndPage() {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState("overview");
   const [month, setMonth] = useState(1);
+  // Round 892 — the last report is kept for everyone; the recalculate button blinks once it is older than 4 hours (or when nothing is saved yet)
+  const [cacheInfo, setCacheInfo] = useState(null);   // { at, by } | null
+  const [cacheLoaded, setCacheLoaded] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 60000); return () => clearInterval(t); }, []);
   // Round 832 — LabelMaster top-stream fetch (preview first, nothing saved until confirmed)
   const [lbm, setLbm] = useState({ phase: "idle", keys: null, states: null, preview: null, msg: "", err: "" });
   const timer = useRef(null);
@@ -131,7 +136,25 @@ export default function YearEndPage() {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
       setData(j);
+      setCacheInfo(j._cache?.saved ? { at: j.generatedAt, by: j._cache.by } : { at: j.generatedAt, by: "", unsaved: true });
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }, [year]);
+
+  useEffect(() => {
+    let dead = false;
+    setCacheLoaded(false);
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const res = await fetch(`/api/year-end?year=${year}`, { headers: { Authorization: `Bearer ${session?.access_token || ""}` }, cache: "no-store" });
+        const j = await res.json().catch(() => ({}));
+        if (dead) return;
+        if (res.ok && j.cached?.data) { setData(j.cached.data); setCacheInfo({ at: j.cached.generatedAt, by: j.cached.by }); }
+        else { setData(null); setCacheInfo(null); }
+      } catch { /* no saved copy */ }
+      if (!dead) setCacheLoaded(true);
+    })();
+    return () => { dead = true; };
   }, [year]);
 
   async function exportXlsx() {
@@ -150,6 +173,8 @@ export default function YearEndPage() {
 
   if (profile && profile.role !== "dev") return <AppShell><div style={{ padding: 24 }}>This page is for the dev account only.</div></AppShell>;
   const o = data?.overview;
+  const ageH = cacheInfo?.at ? (nowMs - new Date(cacheInfo.at).getTime()) / 3600000 : null;
+  const stale = cacheLoaded && !busy && (!data || ageH == null || ageH > 4);
 
   return (
     <AppShell>
@@ -160,9 +185,11 @@ export default function YearEndPage() {
         </div>
         <div style={{ ...card, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <label style={{ fontSize: 13 }}>Năm <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value) || year)} style={{ width: 90, marginLeft: 6, padding: 6, borderRadius: 6, border: "1px solid var(--border)", background: "transparent", color: "inherit" }} /></label>
-          <button style={btn} onClick={load} disabled={busy}>{busy ? "Đang tính…" : data ? "Tính lại" : "Tạo báo cáo"}</button>
+          <style>{"@keyframes yePulse{0%,100%{box-shadow:0 0 0 0 rgba(255,122,26,0)}50%{box-shadow:0 0 0 7px rgba(255,122,26,.35)}}@media (prefers-reduced-motion: reduce){.ye-blink{animation:none!important;outline:3px solid #ffb673}}"}</style>
+          <button className={stale ? "ye-blink" : undefined} style={{ ...btn, ...(stale ? { animation: "yePulse 1.2s ease-in-out infinite" } : null) }} onClick={load} disabled={busy}>{busy ? "Đang tính…" : data ? "Tính lại" : "Tạo báo cáo"}</button>
           <button style={{ ...btn, background: data ? "#1f9d55" : "#888" }} onClick={exportXlsx} disabled={!data}>Xuất Excel</button>
-          {data && <span style={{ fontSize: 12, color: "var(--text-faint)" }}>Tạo lúc {data.generatedAt.slice(0, 16).replace("T", " ")} UTC</span>}
+          {data && <span style={{ fontSize: 12, color: "var(--text-faint)" }}>Tạo lúc {data.generatedAt.slice(0, 16).replace("T", " ")} UTC{cacheInfo?.by ? ` · bởi ${cacheInfo.by}` : ""}{cacheInfo?.unsaved ? " · chưa lưu được cho người khác (chạy SQL Round 892)" : ""}</span>}
+          {stale && <span style={{ fontSize: 12, fontWeight: 700, color: "#c2570c" }}>{data ? `Số liệu đã ${ageH != null ? Math.floor(ageH) : "?"} giờ chưa tính lại (quá 4 giờ) — nên bấm "Tính lại".` : "Chưa có báo cáo đã lưu — bấm \"Tạo báo cáo\"."}</span>}
         </div>
         {err && <div style={{ ...card, borderColor: "#d33", color: "#d33" }}>{err}</div>}
         {data?.notes?.length > 0 && <div style={{ ...card, borderColor: "#e0a100" }}><b>Cảnh báo:</b>{data.notes.map((n, i) => <div key={i} style={{ fontSize: 12 }}>{n}</div>)}</div>}

@@ -7,6 +7,18 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 const bad = (m, s = 400) => NextResponse.json({ error: m }, { status: s });
 
+// Round 892 — the last calculated report is kept in year_end_cache so everyone sees it without recalculating.
+export async function GET(request) {
+  if (!supabaseAdmin) return bad("Server not configured.", 500);
+  const me = await getCallerProfile(request);
+  if (!me || me.role !== "dev") return bad("Not authorized.", 403);
+  const year = Number(new URL(request.url).searchParams.get("year"));
+  if (!Number.isInteger(year) || year < 2020 || year > 2100) return bad("Năm không hợp lệ.");
+  const { data, error } = await supabaseAdmin.from("year_end_cache").select("data, generated_at, generated_by").eq("year", year).maybeSingle();
+  if (error) return NextResponse.json({ cached: null, cacheOff: true });   // table not created yet: the page still works, just without a saved copy
+  return NextResponse.json({ cached: data ? { data: data.data, generatedAt: data.generated_at, by: data.generated_by || "" } : null });
+}
+
 export async function POST(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const me = await getCallerProfile(request);
@@ -16,7 +28,10 @@ export async function POST(request) {
   const year = Number(b.year);
   if (!Number.isInteger(year) || year < 2020 || year > 2100) return bad("Năm không hợp lệ.");
   try {
-    return NextResponse.json(await buildYearEnd(supabaseAdmin, year));
+    const report = await buildYearEnd(supabaseAdmin, year);
+    const by = String(me.full_name || me.name || me.email || "").slice(0, 80);
+    const { error } = await supabaseAdmin.from("year_end_cache").upsert({ year, data: report, generated_at: report.generatedAt, generated_by: by }, { onConflict: "year" });
+    return NextResponse.json({ ...report, _cache: { saved: !error, by } });
   } catch (e) {
     return bad(e.message || "Lỗi.", 500);
   }
