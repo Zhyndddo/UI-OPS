@@ -58,6 +58,7 @@ function Bars({ title, rows, unit = "" }) {
 
 export default function YearEndPage() {
   const { profile } = useAuth();
+  const isDev = profile?.role === "dev";   // Round 893 — everyone signed in sees the report; only dev runs the LabelMaster stream fetch / save
   const [year, setYear] = useState(new Date().getFullYear());
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -94,7 +95,7 @@ export default function YearEndPage() {
   // Round 833 — on the Data tab: remember the last job. Unsaved job younger than 6 h -> resume it; otherwise just show how old the saved numbers are.
   const [lbmInfo, setLbmInfo] = useState(null);
   useEffect(() => {
-    if (tab !== "data" || !data || lbmInfo !== null || lbm.phase !== "idle") return;
+    if (!isDev || tab !== "data" || !data || lbmInfo !== null || lbm.phase !== "idle") return;
     setLbmInfo(false);
     lbmCall({ action: "latest" }).then((j) => {
       setLbmInfo({ lastSaved: j.lastSaved || null, job: j.job || null });
@@ -171,7 +172,6 @@ export default function YearEndPage() {
     XLSX.writeFile(wb, `VIEENT_ON_RECORD_${data.year}.xlsx`);
   }
 
-  if (profile && profile.role !== "dev") return <AppShell><div style={{ padding: 24 }}>This page is for the dev account only.</div></AppShell>;
   const o = data?.overview;
   const ageH = cacheInfo?.at ? (nowMs - new Date(cacheInfo.at).getTime()) / 3600000 : null;
   const stale = cacheLoaded && !busy && (!data || ageH == null || ageH > 4);
@@ -261,11 +261,12 @@ export default function YearEndPage() {
                   Dùng kết nối LabelMaster của chính bạn. Chỉ đọc báo cáo, rồi ghép với sản phẩm bằng mã LBM, UPC, hoặc tên bài + nghệ sĩ. Bạn xem trước, bấm Lưu mới ghi vào app.
                   {data.lbm?.fetchedAt ? ` Đang dùng số đã lưu lúc ${String(data.lbm.fetchedAt).slice(0, 16).replace("T", " ")} UTC (${data.lbm.releases} sản phẩm), không cần chờ; bấm lấy lại chỉ khi muốn làm mới.` : " Chưa lưu lần nào."}
                 </div>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+                {!isDev && <div style={{ fontSize: 12.5, marginBottom: 8 }}>Chỉ tài khoản dev mới lấy được số stream mới từ LabelMaster; bạn vẫn xem được số đã lưu.</div>}
+                {isDev && <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
                   <button style={btn} onClick={lbmStart} disabled={lbm.phase === "running" || lbm.phase === "saving"}>{lbm.phase === "running" ? "Đang chạy…" : data.lbm?.fetchedAt ? "Làm mới số stream từ LabelMaster" : "Lấy top stream từ LabelMaster"}</button>
                   {lbm.phase === "preview" && <button style={{ ...btn, background: "#1f9d55" }} onClick={lbmSave}>Lưu vào app</button>}
                   {lbm.msg && <span style={{ fontSize: 12 }}>{lbm.msg}</span>}
-                </div>
+                </div>}
                 {lbm.err && <div style={{ color: "#d33", fontSize: 13, marginBottom: 8 }}>{lbm.err}</div>}
                 {lbm.states && lbm.phase === "running" && <div style={{ fontSize: 12, marginBottom: 8 }}>Stream: {lbm.states.Stream} · Short: {lbm.states.Short}</div>}
                 {lbm.preview && ["Stream", "Short"].map((ct) => (

@@ -11,7 +11,7 @@ const bad = (m, s = 400) => NextResponse.json({ error: m }, { status: s });
 export async function GET(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const me = await getCallerProfile(request);
-  if (!me || me.role !== "dev") return bad("Not authorized.", 403);
+  if (!me) return bad("Not authorized.", 403);   // Round 893 — any signed-in app user may read the report
   const year = Number(new URL(request.url).searchParams.get("year"));
   if (!Number.isInteger(year) || year < 2020 || year > 2100) return bad("Năm không hợp lệ.");
   const { data, error } = await supabaseAdmin.from("year_end_cache").select("data, generated_at, generated_by").eq("year", year).maybeSingle();
@@ -22,7 +22,7 @@ export async function GET(request) {
 export async function POST(request) {
   if (!supabaseAdmin) return bad("Server not configured.", 500);
   const me = await getCallerProfile(request);
-  if (!me || me.role !== "dev") return bad("Not authorized.", 403);
+  if (!me) return bad("Not authorized.", 403);   // Round 893 — any signed-in app user may (re)calculate; it only reads the app's own tables and saves the shared copy
   let b = {};
   try { b = await request.json(); } catch { /* defaults */ }
   const year = Number(b.year);
