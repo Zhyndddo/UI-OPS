@@ -50,8 +50,13 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "./lib/supabaseAdmin";
 import { RESERVED_SLUGS, normalizeSlug, canRewriteToDestination } from "./lib/shortLinks";
 
+// Round 889 — route folders are case-sensitive on Vercel, but these two entry pages are typed by hand: any capitalization lands on the real one.
+const CANONICAL_CASE = { "/vieentforartists": "/VIEENTforartists", "/vieentforartistsdemo": "/VIEENTforartistsdemo" };
+
 export async function middleware(request) {
   const pathname = request.nextUrl.pathname;
+  const canon = CANONICAL_CASE[pathname.replace(/\/+$/, "").toLowerCase()];
+  if (canon && pathname !== canon) { const u = request.nextUrl.clone(); u.pathname = canon; return NextResponse.redirect(u, 308); }
   const segments = pathname.split("/").filter(Boolean);
 
   // A short-link slug is always exactly one path segment
