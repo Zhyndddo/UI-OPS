@@ -1,0 +1,117 @@
+// Round 888 — Kho nhạc / Chuyển net: EVERY row is one ORIGINAL song (no "Phiên bản", no "Bài gốc của bản này").
+// title / artist / credits live once on the track and are mirrored into orig_* (what the server reads for an own-original row); rows imported from Excel (orig_* only) are read through the same fallback.
+const BATCH_VERSION = "Bản gốc";
+const BSYNC = { ten_bai: "orig_title", artist: "orig_artist", composer: "orig_composer", lyricist: "orig_lyricist", producer: "orig_producer", mixer: "orig_mixer" };
+const bGet = (t, k) => t[k] || (BSYNC[k] ? t[BSYNC[k]] : "") || "";
+const bNorm = (t) => { const o = { ...t, own_original: true, version: t.version || BATCH_VERSION }; Object.keys(BSYNC).forEach((k) => { const v = bGet(t, k); o[k] = v; o[BSYNC[k]] = v; }); return o; };
+const bMiss = (t, bt) => !bGet(t, "ten_bai") || !bGet(t, "artist") || !t.link_audio || !rightsUsed(t.rights) || !t.ai_tagging?.level || (bt === "chuyen_net" && !t.orig_link && !t.orig_upc && !t.orig_isrc && !t.orig_did);
+const BT_CSS = ".bt-row{display:grid;grid-template-columns:30px minmax(0,2fr) minmax(0,1.4fr) auto;gap:6px;align-items:center}.bt-head{font-size:12px;font-weight:800;color:#777;padding:0 4px}.bt-act{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}@media (max-width:640px){.bt-row{grid-template-columns:minmax(0,1fr)}.bt-head{display:none}.bt-act{justify-content:flex-start}}";
+const miniBtn = { border: "1px solid #ddd", background: "#fff", borderRadius: 8, padding: "4px 10px", cursor: "pointer", fontFamily: "inherit", fontWeight: 700 };
+
+function BatchSongCard({ n, t, upd, del, canDel, dup, inboxKey, batchType, collapsed = false, onOpen, onCollapse, inAlbum = false, hasPrev, onCopyPrev, onApplyAll, anyOther, onUngroup, rowMode = false }) {
+  const g = (k) => bGet(t, k);
+  const set = (k, v) => upd({ own_original: true, version: t.version || BATCH_VERSION, [k]: v, ...(BSYNC[k] ? { [BSYNC[k]]: v } : {}) });
+  const published = batchType === "chuyen_net";
+  if (collapsed && !rowMode) {
+    const miss = bMiss(t, batchType);
+    return (
+      <div id={"ps-track-" + (n - 1)} style={{ border: `1px solid ${miss ? "#e7d3c2" : "#cfe6d4"}`, borderRadius: 10, padding: "8px 12px", margin: "6px 0", background: "#fffdfb", display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+        <span style={{ fontSize: 14, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{miss ? "⚠️" : "✅"} <b>{n}.</b> {g("ten_bai") || "—"} <span style={hintS}>· {g("artist") || "?"}</span></span>
+        <span style={{ display: "flex", gap: 6, flex: "none" }}>
+          <button type="button" onClick={onOpen} style={miniBtn}>{L("Sửa")}</button>
+          {canDel && <button type="button" onClick={del} style={{ ...miniBtn, fontWeight: 400 }}>{L("Xoá")}</button>}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div id={rowMode ? undefined : "ps-track-" + (n - 1)} style={rowMode ? { padding: "4px 2px 2px" } : { border: "1px solid #e7d3c2", borderRadius: 12, padding: 12, margin: "10px 0", background: "#fffdfb" }}>
+      {!rowMode && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+          <b>{L("Bài")} {n}</b>
+          <span style={{ display: "flex", gap: 6 }}>
+            {onCollapse && <button type="button" onClick={onCollapse} title={L("Thu gọn")} style={{ ...miniBtn, fontWeight: 400 }}>▲</button>}
+            <button type="button" onClick={dup} title={L("Tạo thêm một bài giống bài này (không chép file)")} style={{ ...miniBtn, fontWeight: 400 }}>{L("⧉ Nhân bản")}</button>
+            {canDel && <button type="button" onClick={del} style={{ ...miniBtn, fontWeight: 400 }}>{L("Xoá")}</button>}
+          </span>
+        </div>
+      )}
+      {!rowMode && <Field label={L("Tên bài *")}><input style={inp} value={g("ten_bai")} maxLength={200} onChange={(e) => set("ten_bai", e.target.value)} /></Field>}
+      {!rowMode && (
+        <div style={PAIR}>
+          <Field label={L("Nghệ sĩ trình bày *")}><input style={inp} value={g("artist")} maxLength={200} onChange={(e) => set("artist", e.target.value)} /></Field>
+          <Field label={L("Feature Artist")} hint={L("(nếu có)")}><input style={inp} value={t.featuring} maxLength={200} onChange={(e) => upd({ featuring: e.target.value })} placeholder={L("Feat. nghệ sĩ…")} /></Field>
+        </div>
+      )}
+      {rowMode && <Field label={L("Feature Artist")} hint={L("(nếu có)")}><input style={inp} value={t.featuring} maxLength={200} onChange={(e) => upd({ featuring: e.target.value })} placeholder={L("Feat. nghệ sĩ…")} /></Field>}
+      {published && (
+        <div style={{ border: `1px solid ${OR}`, borderRadius: 10, padding: 10, margin: "6px 0 8px", background: "#fffaf5" }}>
+          <div style={{ fontWeight: 800, fontSize: 14, color: OR_DK, marginBottom: 4 }}>{L("Thông tin bài đã phát hành")}</div>
+          <div style={hintS}>{L("Cần ISRC / UPC hoặc link bài hát trên Spotify.")}</div>
+          <div style={PAIR}>
+            <Field label="UPC" hint={L("(nếu có)")}><input style={inp} inputMode="numeric" value={t.orig_upc} maxLength={14} onChange={(e) => upd({ orig_upc: e.target.value.replace(/\D/g, "") })} /></Field>
+            <Field label="ISRC" hint={L("(nếu có)")}><input style={inp} value={t.orig_isrc} maxLength={14} onChange={(e) => upd({ orig_isrc: e.target.value.toUpperCase() })} /></Field>
+          </div>
+          <div style={PAIR}>
+            <Field label={L("Link bài hát")} hint={L("(Spotify / YouTube…)")}><input id={`ps-fld-${n - 1}-orig_link`} style={inp} value={t.orig_link} maxLength={500} onChange={(e) => upd({ orig_link: e.target.value })} placeholder="https://" /></Field>
+            <Field label={L("Mã DID")} hint={L("(nếu có)")}><input style={inp} value={t.orig_did} maxLength={60} onChange={(e) => upd({ orig_did: e.target.value })} /></Field>
+          </div>
+        </div>
+      )}
+      {inboxKey
+        ? <FileSlot domId={`ps-fld-${n - 1}-link_audio`} inboxKey={inboxKey} field="files.audio" label={L("File audio *")} hint={L("tải file lên, hoặc dán link Drive / Dropbox… đã mở quyền xem")} value={t.link_audio} onChange={(v) => upd({ link_audio: String(v || "").slice(0, 500) })} />
+        : <Field label={L("Link file audio *")} hint={L("(link Drive / Dropbox… đã mở quyền xem)")}><input id={`ps-fld-${n - 1}-link_audio`} style={inp} value={t.link_audio} maxLength={500} onChange={(e) => upd({ link_audio: e.target.value })} placeholder="https://" /></Field>}
+      {!inAlbum && (<>
+      {inboxKey
+        ? <FileSlot domId={`ps-fld-${n - 1}-link_artwork`} inboxKey={inboxKey} field="files.artwork" label={L("Artwork")} hint={L("tải ảnh lên, hoặc dán link")} value={t.link_artwork} onChange={(v) => upd({ link_artwork: String(v || "").slice(0, 500) })} />
+        : <Field label={L("Link artwork")}><input id={`ps-fld-${n - 1}-link_artwork`} style={inp} value={t.link_artwork} maxLength={500} onChange={(e) => upd({ link_artwork: e.target.value })} placeholder="https://" /></Field>}
+      </>)}
+      <VersionRights t={t} upd={upd} inboxKey={inboxKey} hasPrev={hasPrev} onCopyPrev={onCopyPrev} onApplyAll={onApplyAll} anyOther={anyOther} />
+      <div style={PAIR}>
+        {[["composer", "Composer"], ["lyricist", "Lyricist"], ["producer", "Producer"], ["mixer", "Mixer"]].map(([k, lab]) => (
+          <div key={k} style={{ flex: "1 1 200px" }}><Field label={lab}><input style={inp} value={g(k)} maxLength={200} onChange={(e) => set(k, e.target.value)} /></Field></div>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 200px" }}><Field label={L("Thể loại")}><input style={inp} value={t.genre} maxLength={80} onChange={(e) => upd({ genre: e.target.value })} /></Field></div>
+        {!inAlbum && <div style={{ flex: "1 1 140px" }}><Field label={L("Ngày phát hành dự kiến")}><DatePick style={inp} value={t.release_date} onChange={(e) => upd({ release_date: e.target.value })} /></Field></div>}
+        {!inAlbum && <div style={{ flex: "1 1 110px" }}><Field label={L("Giờ phát hành")}><TimePick style={inp} value={t.release_time} onChange={(e) => upd({ release_time: e.target.value })} /></Field></div>}
+      </div>
+      <Field label={L("Lời bài hát / Lyrics")} hint={L("(dán link hoặc toàn bộ lời)")}><textarea style={{ ...inp, minHeight: 80, resize: "vertical" }} value={t.lyrics} maxLength={20000} onChange={(e) => upd({ lyrics: e.target.value })} /></Field>
+      <Field label={L("Ghi chú")}><input style={inp} value={t.note} maxLength={1000} onChange={(e) => upd({ note: e.target.value })} /></Field>
+      <AiTaggingBlock f={{ ai_tagging: t.ai_tagging }} setF={(fn) => upd({ ai_tagging: fn({ ai_tagging: t.ai_tagging }).ai_tagging })}
+        onReenter={() => { try { document.getElementById("ps-track-" + (n - 1))?.scrollIntoView({ behavior: "smooth" }); } catch (e) { /* ignore */ } }}
+        onPolicy={() => { try { const el = document.getElementById("terms-block"); if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth" }); } } catch (e) { /* ignore */ } }} />
+      {rowMode && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <button type="button" onClick={dup} style={{ ...miniBtn, fontWeight: 400 }}>{L("⧉ Nhân bản")}</button>
+        </div>
+      )}
+      {onUngroup && <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px dashed #e7d3c2" }}><button type="button" onClick={onUngroup} style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid #ddd", background: "#fff", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{L("Gỡ khỏi album (thành Single)")}</button></div>}
+    </div>
+  );
+}
+
+// table layout: one line per song (title, artist, audio ✓, done ✓, open / delete); the rest opens under the line
+function BatchRow({ n, t, upd, del, canDel, batchType, open, onToggle, first, children }) {
+  const miss = bMiss(t, batchType);
+  const set = (k, v) => upd({ own_original: true, version: t.version || BATCH_VERSION, [k]: v, ...(BSYNC[k] ? { [BSYNC[k]]: v } : {}) });
+  return (
+    <div id={"ps-track-" + (n - 1)} style={{ borderTop: first ? "none" : "1px solid #eee", padding: "6px 0" }}>
+      {first && <div className="bt-row bt-head"><span>#</span><span>{L("Tên bài *")}</span><span>{L("Nghệ sĩ trình bày *")}</span><span style={{ textAlign: "right" }}>{L("Audio · Đủ chưa")}</span></div>}
+      <div className="bt-row">
+        <b style={{ textAlign: "center", color: "#777" }}>{n}</b>
+        <input style={{ ...inp, margin: 0 }} placeholder={L("Tên bài *")} value={bGet(t, "ten_bai")} maxLength={200} onChange={(e) => set("ten_bai", e.target.value)} />
+        <input style={{ ...inp, margin: 0 }} placeholder={L("Nghệ sĩ trình bày *")} value={bGet(t, "artist")} maxLength={200} onChange={(e) => set("artist", e.target.value)} />
+        <span className="bt-act">
+          <span title={t.link_audio ? L("Đã có audio") : L("Chưa có audio")} style={{ fontSize: 13, fontWeight: 700, color: t.link_audio ? "#17652f" : "#a01818" }}>{t.link_audio ? "🎵 ✓" : "🎵 ✕"}</span>
+          <span title={miss ? L("Còn thiếu thông tin") : L("Đã đủ thông tin")}>{miss ? "⚠️" : "✅"}</span>
+          <button type="button" aria-expanded={open} onClick={onToggle} style={miniBtn}>{open ? "▲" : "▼ " + L("Chi tiết")}</button>
+          {canDel && <button type="button" onClick={del} aria-label={L("Xoá")} style={{ ...miniBtn, fontWeight: 400 }}>✕</button>}
+        </span>
+      </div>
+      {open && <div style={{ margin: "8px 0 4px", padding: "8px 10px", border: "1px solid #e7d3c2", borderRadius: 10, background: "#fffdfb" }}>{children}</div>}
+    </div>
+  );
+}
+
