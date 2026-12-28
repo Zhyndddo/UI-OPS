@@ -2601,10 +2601,10 @@ function SaveBar({ onSave, saving }) {
           className={styles.btnPrimary}
           onClick={onSave}
           disabled={saving}
-          // Round 284 — bumped up by --bottombar-height so the new fixed
+          // Round 897 — now a round "bubble" above the Tết decorations (z-index 8000). Round 284 — bumped up by --bottombar-height so the new fixed
           // BottomBar (site-wide now, see lib/BottomBar.js) doesn't sit on
           // top of/overlap this floating Save button.
-          style={{ position: "fixed", bottom: "calc(var(--bottombar-height) + 24px)", right: 24, zIndex: 250, boxShadow: "0 4px 16px rgba(0,0,0,0.45)" }}
+          style={{ position: "fixed", bottom: "calc(var(--bottombar-height) + 20px)", right: 20, zIndex: 8000, borderRadius: 999, padding: "12px 22px", fontWeight: 700, boxShadow: "0 6px 20px rgba(0,0,0,0.5)" }}
         >
           {saving ? "Saving…" : "Save"}
         </button>

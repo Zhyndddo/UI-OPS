@@ -61,3 +61,7 @@
   .treeWrap { left: 8px; bottom: calc(var(--bottombar-height) + 50px); }
 }
 @media (prefers-reduced-motion: reduce) { .bloom, .coin { animation: none; } }
+
+/* Round 897: the woven branch replaces the wire */
+:global([data-tetbranch="1"]) .wire { display: none; }
+:global([data-tetbranch="1"]) .hang { margin-top: 10px; }
