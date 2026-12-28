@@ -1,5 +1,6 @@
 /* Round 897 — Tết lab: woven branch, wind, radio, booth, chips (lib/TetBranch.js, TetRadio.js, TetBooth.js). All click-through except the interactive bits. */
 .branchSvg { position: fixed; left: 0; top: 0; z-index: 252; pointer-events: none; overflow: visible; }
+.branchSvg g { pointer-events: auto; } /* flowers, letters, pin buds are clickable; the svg itself stays click-through */
 .flower { transform-box: fill-box; transform-origin: 50% 100%; animation: tetBloomSway 3.6s ease-in-out infinite; }
 .petal { transition: fill 0.7s ease, stroke 0.7s ease; }
 @keyframes tetBloomSway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(4deg); } }
