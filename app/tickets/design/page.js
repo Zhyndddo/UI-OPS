@@ -306,6 +306,7 @@ export default function DesignList() {
                   {overload.active ? "🔒 Overloaded" : "Overload"}
                 </button>
               )}
+              <Link href="/design-request" className={styles.btnSecondary || styles.btnPrimary} style={{ opacity: 0.9 }}>Đặt qua Sheet</Link>
               <Link href="/tickets/design/new" className={styles.btnPrimary}>+ Request</Link>
             </div>
           </div>
