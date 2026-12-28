@@ -470,3 +470,17 @@ input[type="checkbox"][data-switch]:checked::after { transform: translateX(18px)
 [data-theme="light"] { --title-hl: #b34700; }
 [data-noeltheme="1"][data-theme="light"] { --title-hl: #a3142b; }
 [data-noeltheme="1"][data-theme="dark"], [data-noeltheme="1"][data-theme="zhyn"] { --title-hl: #7cc4ff; }
+
+/* Round 896 — Lunar New Year colours (lib/TetLab.js 🎨 button sets data-tettheme="1" on <html>; dev accounts, preview).
+   light = warm cream + red / gold; dark (and the purple zhyn theme) = deep red-black + gold. */
+[data-tettheme="1"][data-theme="light"] {
+  --bg: #fbefe3; --bg-body: #fbefe3; --bg-card: #fff8ee; --bg-input: #fffdf8; --bg-hover: #f4dcc0;
+  --border: #e6c9a0; --border-strong: #b3151c;
+  --accent: #c4161c; --accent-soft: #d9a300; --accent-on: #ffffff; --title-hl: #b3151c;
+}
+[data-tettheme="1"][data-theme="dark"], [data-tettheme="1"][data-theme="zhyn"] {
+  --bg: #1d0a0c; --bg-body: #1d0a0c; --bg-card: #2a1013; --bg-input: #341519; --bg-hover: #471a20;
+  --border: #6b2a2f; --border-strong: #ffc83d;
+  --text-muted: #f0cfae; --text-faint: #c79f7e;
+  --accent: #ffc83d; --accent-soft: #ff6b5b; --accent-on: #2a0a0c; --title-hl: #ffd75e;
+}

@@ -1,0 +1,63 @@
+/* Round 895 — Lunar New Year (Tết Đinh Mùi 2027) decoration, see lib/TetDecor.js. Click-through layers; only the small switch takes clicks. */
+.strip { position: fixed; left: 250px; right: 0; top: var(--topbar-height); height: 0; z-index: 251; pointer-events: none; }
+.wire { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, rgba(255, 190, 40, 0.85) 6%, rgba(255, 190, 40, 0.85) 94%, transparent); }
+.hang { position: absolute; top: 0; transform-origin: 50% 0; animation: tetSway 4.2s ease-in-out infinite; filter: drop-shadow(0 2px 3px rgba(120, 0, 0, 0.35)); }
+.hang svg { display: block; width: 100%; height: auto; overflow: visible; }
+@keyframes tetSway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+.glow { animation: tetGlow 2.8s ease-in-out infinite; }
+@keyframes tetGlow { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+.petals { position: fixed; inset: 0; z-index: 250; pointer-events: none; overflow: hidden; }
+.petal { position: absolute; top: -4vh; opacity: 0.9; animation: tetFall linear infinite; will-change: transform; background-position: center; background-size: contain; background-repeat: no-repeat; }
+.mai { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'%3E%3Cg fill='%23ffd23f' stroke='%23e0a800' stroke-width='0.5'%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4'/%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4' transform='rotate(72)'/%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4' transform='rotate(144)'/%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4' transform='rotate(216)'/%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4' transform='rotate(288)'/%3E%3C/g%3E%3Ccircle r='1.6' fill='%23d9480f'/%3E%3C/svg%3E"); }
+.dao { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'%3E%3Cg fill='%23ff9db8' stroke='%23e0527d' stroke-width='0.5'%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4'/%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4' transform='rotate(72)'/%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4' transform='rotate(144)'/%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4' transform='rotate(216)'/%3E%3Cellipse cx='0' cy='-5' rx='3.4' ry='4.4' transform='rotate(288)'/%3E%3C/g%3E%3Ccircle r='1.6' fill='%23c2255c'/%3E%3C/svg%3E"); }
+@keyframes tetFall {
+  0%   { transform: translate3d(0, -4vh, 0) rotate(var(--r0, 0deg)); opacity: 0; }
+  8%   { opacity: 0.9; }
+  50%  { transform: translate3d(var(--sway), 50vh, 0) rotate(calc(var(--r0, 0deg) + var(--spin, 0deg) * 0.5)); }
+  100% { transform: translate3d(calc(var(--sway) * -0.6), 106vh, 0) rotate(calc(var(--r0, 0deg) + var(--spin, 0deg))); opacity: 0.2; }
+}
+
+.greet { position: fixed; top: calc(var(--topbar-height) + 44px); left: 50%; transform: translateX(-50%); z-index: 252; max-width: calc(100vw - 24px); padding: 6px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #ffe9a8; background: #b3151c; border: 2px solid #ffc83d; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); pointer-events: none; animation: tetGreet 9s ease both; }
+@keyframes tetGreet { 0% { opacity: 0; transform: translate(-50%, -8px); } 6%, 88% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -4px); } }
+
+.sw { position: fixed; left: 258px; bottom: calc(var(--bottombar-height) + 8px); z-index: 252; width: 34px; height: 34px; border-radius: 50%; border: 2px solid #ffc83d; background: #b3151c; color: #fff; font-size: 17px; line-height: 1; cursor: pointer; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); }
+.sw[data-off="1"] { background: #6b6b6b; border-color: #aaa; filter: grayscale(0.7); }
+
+@media (max-width: 768px) {
+  .strip { left: 0; }
+  .petals { display: none; }
+  .hang:nth-child(even) { display: none; }
+  .sw { left: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .petals { display: none; }
+  .hang, .glow, .greet { animation: none; }
+}
+
+/* ---- Round 896 — Tết lab (lib/TetLab.js): preview of the extras, dev accounts only ---- */
+.labBar { position: fixed; left: 300px; bottom: calc(var(--bottombar-height) + 8px); z-index: 252; display: flex; gap: 6px; align-items: center; }
+.labBtn { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #ffc83d; background: #8f1017; color: #fff; font-size: 16px; line-height: 1; cursor: pointer; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); }
+.labBtn[data-off="1"] { background: #6b6b6b; border-color: #aaa; filter: grayscale(0.7); }
+.labTag { font-size: 10.5px; font-weight: 700; color: #ffe9a8; background: rgba(143, 16, 23, 0.92); border: 1px solid #ffc83d; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.treeWrap { position: fixed; left: 258px; bottom: calc(var(--bottombar-height) + 52px); width: 190px; height: 250px; z-index: 252; pointer-events: none; }
+.tree { position: absolute; left: 0; top: 0; width: 190px; height: 247px; overflow: visible; }
+.bloom { pointer-events: auto; cursor: pointer; transform-box: fill-box; transform-origin: center; animation: tetBloom 3.2s ease-in-out infinite; }
+.bud { opacity: 0.55; }
+@keyframes tetBloom { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+.card { position: absolute; left: 10px; bottom: 100%; width: 230px; margin-bottom: 6px; padding: 10px 12px; border-radius: 12px; background: #fff7e6; color: #5a0c10; border: 2px solid #ffc83d; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); pointer-events: auto; font-size: 13px; }
+.card b { display: block; margin-bottom: 4px; color: #b3151c; }
+.card button { margin-top: 8px; padding: 5px 10px; border-radius: 8px; border: 1px solid #b3151c; background: #d62828; color: #fff; font-weight: 700; cursor: pointer; }
+.coin { position: fixed; bottom: calc(var(--bottombar-height) + 120px); font-size: 20px; pointer-events: none; z-index: 253; animation: tetCoin 1.6s ease-out forwards; }
+@keyframes tetCoin { 0% { transform: translate(0, 0) scale(0.6); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(var(--dx), -190px) rotate(var(--rot)) scale(1); opacity: 0; } }
+.modalBg { position: fixed; inset: 0; z-index: 260; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; padding: 14px; }
+.modal { width: min(420px, 100%); background: #fff7e6; color: #5a0c10; border: 2px solid #ffc83d; border-radius: 14px; padding: 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); }
+.modal textarea { width: 100%; min-height: 80px; box-sizing: border-box; border-radius: 8px; border: 1px solid #d9a300; padding: 8px; font: inherit; color: #3a0608; background: #fffdf8; }
+.modal .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.modal .row button { padding: 7px 14px; border-radius: 8px; border: 1px solid #b3151c; background: #fff; color: #b3151c; font-weight: 700; cursor: pointer; }
+.modal .row button.go { background: #d62828; color: #fff; }
+@media (max-width: 768px) {
+  .labBar { left: 50px; }
+  .treeWrap { left: 8px; bottom: calc(var(--bottombar-height) + 50px); }
+}
+@media (prefers-reduced-motion: reduce) { .bloom, .coin { animation: none; } }
