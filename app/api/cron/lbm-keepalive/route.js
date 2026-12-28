@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
 import { keepAliveLbm } from "../../../../lib/lbmCatalogIngest";
 
-export const maxDuration = 30;
+export const maxDuration = 60;   // Round 894 — the token refresh may now wait up to 35 s
 export const dynamic = "force-dynamic";
 
 export async function GET(request) {
