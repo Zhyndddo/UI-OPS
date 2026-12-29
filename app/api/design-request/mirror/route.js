@@ -42,11 +42,25 @@ export async function POST(request) {
   const who = mine.find((p) => p.team.toLowerCase() === seg) || mine[0];
   const L = meta.teams?.[who.team];
   if (!L) return await skip(`Team "${who.team}" không hợp lệ.`);
-  const platform = String(d.platform || ""), designType = String(d.designType || "");
-  if (!L.platforms.includes(platform)) return await skip(`Platform "${platform}" không có trong danh sách của team ${who.team}.`);
-  if (!L.types.includes(designType)) return await skip(`Design type "${designType}" không có trong danh sách của team ${who.team}.`);
+  // Round 902 — the master table BACKLOG!A4:F100 decides (Group = team): platform, then the design type OF that platform, then the ratio OF that type.
+  // (Old script without "combos" falls back to the flat lists.)
+  const lc = (v) => String(v || "").trim().toLowerCase();
+  let platform = String(d.platform || "").trim(), designType = String(d.designType || "").trim(), ratio = "";
   const m = String(d.size || "").match(/\(([^()]*)\)\s*$/);
-  const ratio = m && L.ratios.includes(m[1].trim()) ? m[1].trim() : (L.ratios.includes(String(d.size || "").trim()) ? String(d.size).trim() : "");
+  if (Array.isArray(L.combos)) {
+    const onPlat = L.combos.filter((x) => lc(x.platform) === lc(platform));
+    if (!onPlat.length) return await skip(`Platform "${platform}" không có trong BACKLOG A4:F100 của nhóm ${who.team}.`);
+    const onType = onPlat.filter((x) => lc(x.type) === lc(designType));
+    if (!onType.length) return await skip(`Design type "${designType}" không có trong BACKLOG A4:F100 cho ${platform} (nhóm ${who.team}). Có: ${[...new Set(onPlat.map((x) => x.type))].join(", ")}.`);
+    platform = onType[0].platform; designType = onType[0].type;
+    const want = [m && m[1].trim(), String(d.size || "").trim()].filter(Boolean).map(lc);
+    const hit = onType.find((x) => x.ratio && want.includes(lc(x.ratio)));
+    ratio = hit ? hit.ratio : "";
+  } else {
+    if (!L.platforms.includes(platform)) return await skip(`Platform "${platform}" không có trong danh sách của team ${who.team}.`);
+    if (!L.types.includes(designType)) return await skip(`Design type "${designType}" không có trong danh sách của team ${who.team}.`);
+    ratio = m && L.ratios.includes(m[1].trim()) ? m[1].trim() : (L.ratios.includes(String(d.size || "").trim()) ? String(d.size).trim() : "");
+  }
 
   const p = { team: who.team, user: who.name, typeRequest, platform, designType, ratio, project: String(d.project || "").slice(0, 300), artist: String(d.artist || "").slice(0, 300), description: String(d.description || "").slice(0, 6000), priority: d.urgent ? "Urgent" : "Normal", deadline: String(t.deadline).slice(0, 10) };
   const j = await callDrive({ action: "designAdd", ...p }, 50000);
