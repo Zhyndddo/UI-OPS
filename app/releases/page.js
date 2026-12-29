@@ -1,5 +1,6 @@
 "use client";
 
+import { releaseStatus, STATUS_STYLE } from "../../lib/releaseStatusChips";
 import AppShell from "../../lib/AppShell";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -57,6 +58,8 @@ const BASE_EXPORT_COLUMNS = [
   { key: "release_date", label: "Release Date" },
   { key: "requester_segment", label: "Channel" },
   { key: "stage", label: "Stage", format: (_, r) => releaseStageLabel(r) },
+  { key: "status_general", label: "Status", format: (_, r) => r.__status?.general?.label || "" },
+  { key: "status_tags", label: "Status tags", format: (_, r) => (r.__status?.tags || []).map((t) => `${t.name}: ${t.tone === "done" ? "có kết quả" : t.tone === "sent" ? "đã gửi" : "có yêu cầu"}`).join("; ") },
   { key: "meta", label: "Metadata %", format: (_, r) => `${metadataPercent(r)}%` },
   { key: "upload", label: "Upload %", format: (_, r) => `${uploadPercent(r)}%` },
   { key: "tags", label: "Tags" },
@@ -171,6 +174,8 @@ const RELEASE_COLUMNS = [
   "id", "did", "title", "main_artist", "label", "media_report_status", "project_type", "cancelled_at", "cancel_reason", "ar_pic_profile_id",
   "pseudo_package_parent_did", "release_category", "release_date", "release_time",
   "requester_segment", "status", "created_at",
+  // Round 900 — the Status column's chips (lib/releaseStatusChips.js)
+  "requested", "package_ticket_sent", "promotion_package_url", "link_media_report", "gate_pitching", "gate_goi_ho_tro_truyen_thong",
   // metadataPercent()
   "meta_audio", "meta_artwork", "meta_working_files", "meta_lyric", "meta_mv", "meta_doc",
   // uploadPercent()
@@ -415,7 +420,13 @@ function buildListQuery({ page, pageSize, sort, filters, searchMode, searchQuery
 
   const sortKey = sort?.key || "release_date";
   const sortAsc = sort ? sort.dir === "asc" : false; // default: release date, newest first — matches the old useSortableRows default
-  q = q.order(sortKey, { ascending: sortAsc }).order("id", { ascending: true });
+  if (sortKey === "status") {
+    // Round 900 — the Status column is computed (lib/releaseStatusChips.js); the database can only approximate it: stored status (Hoàn thành last), then upload sent, then marketing sent.
+    // A product whose only started action is a pitching ticket still sorts with "not started" (that ticket lives in another table).
+    q = q.order("status", { ascending: sortAsc }).order("requested", { ascending: sortAsc }).order("package_ticket_sent", { ascending: sortAsc }).order("id", { ascending: true });
+  } else {
+    q = q.order(sortKey, { ascending: sortAsc }).order("id", { ascending: true });
+  }
 
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
@@ -635,6 +646,17 @@ export default function ReleasesDashboard() {
       if (rows.length < EXPORT_PAGE_SIZE) break;
       p++;
     }
+    // Round 900 — the computed Status needs each product's pitching ticket (same lookup the on-screen "Status Pitching" column uses)
+    try {
+      const { data: pt } = await supabase.from("ticket_tabs").select("id").eq("key", "pitching").single();
+      const map = {};
+      const dids = all.map((r) => r.did).filter(Boolean);
+      for (let i = 0; pt && i < dids.length; i += 150) {
+        const { data: tix } = await supabase.from("tickets").select("data").eq("tab_id", pt.id).is("deleted_at", null).filter("data->>releaseId", "in", `(${dids.slice(i, i + 150).join(",")})`);
+        (tix || []).forEach((t) => { if (t.data?.releaseId) map[t.data.releaseId] = t.data; });
+      }
+      all.forEach((r) => { r.__status = releaseStatus(r, pitchingSummary(r, map[r.did]).label); });
+    } catch { /* export still works; the Status columns just stay empty */ }
     return all;
   }
 
@@ -1140,7 +1162,19 @@ export default function ReleasesDashboard() {
       case "status":
         return (
           <td key="status">
-            <span className={styles.statusBadge} style={{ background: "rgba(255,107,26,0.12)", color: "#ff9d5c" }}>{r.status}</span>
+            {(() => {
+              const st = releaseStatus(r, pitching?.label);
+              return (
+                <>
+                  <span className={styles.statusBadge} style={STATUS_STYLE[st.general.tone]}>{st.general.label}</span>
+                  {st.tags.length > 0 && (
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                      {st.tags.map((t) => <span key={t.key} className={styles.statusBadge} title={t.tip} style={{ fontSize: 10.5, padding: "1px 7px", ...STATUS_STYLE[t.tone] }}>{t.name}</span>)}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             {r.media_report_status && (
               <span
                 className={styles.statusBadge}

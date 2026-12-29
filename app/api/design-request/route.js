@@ -28,6 +28,10 @@ export async function GET(request) {
     if (!m.ok) return bad(m.error, 502);
     return NextResponse.json({ ...m, me: { id: me.id, name: me.full_name || me.name || "", email: String(me.email || "").toLowerCase() } });
   }
+  if (u.searchParams.get("scope") === "skips") {
+    const { data, error } = await supabaseAdmin.from("design_request_skips").select("*").order("created_at", { ascending: false }).limit(100);
+    return NextResponse.json({ rows: error ? [] : (data || []).filter((r) => r.created_by === me.id || ["dev", "admin"].includes(String(me.role || "").toLowerCase())) });
+  }
   const all = u.searchParams.get("scope") === "all";
   let q = supabaseAdmin.from("design_requests").select("*").order("requested_at", { ascending: false }).limit(300);
   if (!all) q = q.eq("created_by", me.id);

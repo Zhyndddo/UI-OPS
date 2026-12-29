@@ -63,6 +63,8 @@ export default function NewDesignTicket() {
   const [urgentConfirmOpen, setUrgentConfirmOpen] = useState(false);
   const [pendingSubmit, setPendingSubmit] = useState(false);
 
+  useEffect(() => { if (profile?.id) setRequestedBy((cur) => cur || profile.id); }, [profile?.id]);   // Requested By defaults to the signed-in person
+
   useEffect(() => {
     if (!supabase) return;
     supabase.from("design_platforms").select("*").order("sort_order").then(({ data }) => setPlatforms(data || []));
@@ -144,6 +146,11 @@ export default function NewDesignTicket() {
     }
     // Round 282 — audit log / requester attribution
     logTicketCreate({ actor: profile?.id, ticketId: created.id });
+    // Round 899 — copy the request into the Google Sheet (team + user come from the sender's login). Best effort: never blocks or errors the form.
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) fetch("/api/design-request/mirror", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ ticketId: created.id }) }).catch(() => {});
+    } catch { /* ignore */ }
     // Urgent creation notice to dev — the generic ticket-insert DB trigger
     // already fans a plain "new Design ticket" notice out to the Design
     // team (ticket_tabs.executor_team='Design'); this is the ADDITIONAL
