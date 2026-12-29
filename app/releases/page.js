@@ -5,7 +5,7 @@ import AppShell from "../../lib/AppShell";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../../lib/supabaseClient";
-import { fmtDate, metadataPercent, uploadPercent } from "../../lib/helpers";
+import { fmtDate, metadataPercent, uploadPercent, isBookingDone } from "../../lib/helpers";
 import { buildProductNote } from "../../lib/releaseNotes";
 import SortableTh, { ResetSortButton } from "../../lib/SortableTh";
 import ColumnVisibilityButton, { useColumnVisibility } from "../../lib/ColumnVisibility";
@@ -693,7 +693,7 @@ export default function ReleasesDashboard() {
     (bookingsResult.data || []).forEach((b) => {
       if (!grouped[b.release_id]) grouped[b.release_id] = { total: 0, done: 0 };
       grouped[b.release_id].total++;
-      if (b.status === "Done") grouped[b.release_id].done++;
+      if (isBookingDone(b.status)) grouped[b.release_id].done++;
     });
     const pctMap = {};
     Object.entries(grouped).forEach(([id, g]) => (pctMap[id] = Math.round((g.done / g.total) * 100)));

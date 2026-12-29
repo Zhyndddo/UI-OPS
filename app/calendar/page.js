@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AppShell from "../../lib/AppShell";
 import { supabase } from "../../lib/supabaseClient";
-import { fmtDate, uploadPercent } from "../../lib/helpers";
+import { fmtDate, uploadPercent, isBookingDone } from "../../lib/helpers";
 import { MARKETING_CHECKLIST_FIELDS } from "../../lib/GateFields";
 import { localDateStr } from "../../lib/releaseDateHighlight";
 import SearchBox, { matchesQuery } from "../../lib/SearchBox";
@@ -364,7 +364,7 @@ export default function CalendarPage() {
     (bookingsResult.data || []).forEach((b) => {
       if (!bookingByRelease[b.release_id]) bookingByRelease[b.release_id] = { total: 0, done: 0 };
       bookingByRelease[b.release_id].total++;
-      if (b.status === "Done") bookingByRelease[b.release_id].done++;
+      if (isBookingDone(b.status)) bookingByRelease[b.release_id].done++;
     });
 
     const tabByKey = {};

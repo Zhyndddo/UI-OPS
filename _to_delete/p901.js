@@ -1,167 +1,296 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { whoosh } from "./tetSound";
-import S from "./TetLab.module.css";
-export const NOTES = {
-  dao: "Mi\u1EC1n B\u1EAFc th\xEC c\xF3 hoa \u0111\xE0o, g\u1EB7p nhau ph\u1EA3i c\xF3 l\u1EDDi ch\xE0o \u0111\u1EA7u ti\xEAn",
-  mai: "Mi\u1EC1n Nam th\xEC c\xF3 hoa mai, g\u1EB7p nhau ph\u1EA3i c\xF3 m\u1ED9t hai l\u1EDDi ch\xE0o"
-};
-const PAL = {
-  mai: { petal: "#ffd23f", edge: "#e0a800", core: "#d9480f", bud: "#f2b705", name: "mai" },
-  dao: { petal: "#ff9db8", edge: "#e0527d", core: "#c2255c", bud: "#f07fa0", name: "\u0111\xE0o" }
-};
-const SHAPES = ["bloom", "bud", "half", "double", "bud", "bloom", "half", "bud", "double", "bud"];
-export function useGeo(desktop) {
-  const [g, setG] = useState(null);
+import DateInput from "../../lib/DateInput";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import AppShell from "../../lib/AppShell";
+import { supabase } from "../../lib/supabaseClient";
+import { fmtDate, uploadPercent, isBookingDone } from "../../lib/helpers";
+import { MARKETING_CHECKLIST_FIELDS } from "../../lib/GateFields";
+import { localDateStr } from "../../lib/releaseDateHighlight";
+import SearchBox, { matchesQuery } from "../../lib/SearchBox";
+import styles from "../shared.module.css";
+import LoadingSkeleton from "../../lib/LoadingSkeleton";
+import ReleaseKanban from "../../lib/ReleaseKanban";
+const MS_DAY = 24 * 60 * 60 * 1e3;
+const GATE_LABELS_LOCAL = { false: "No", true: "Yes", update: "TBU" };
+const DATA_META_FIELDS = [
+  ["meta_audio", "Audio"],
+  ["meta_artwork", "Artwork"],
+  ["meta_working_files", "Working Files"],
+  ["meta_lyric", "Lyric"],
+  ["meta_mv", "MV"],
+  ["meta_doc", "Metadata"]
+];
+const DATA_PROGRESS_FIELDS = [...DATA_META_FIELDS, ...MARKETING_CHECKLIST_FIELDS.map(([k, l]) => [k, l])];
+function computeDataProgress(release) {
+  const done = DATA_PROGRESS_FIELDS.filter(([k]) => release[k] === "true").length;
+  const percent = Math.round(done / DATA_PROGRESS_FIELDS.length * 100);
+  const details = DATA_PROGRESS_FIELDS.map(([k, l]) => ({ label: l, value: GATE_LABELS_LOCAL[release[k] || "false"] }));
+  return { percent, details };
+}
+function computeOperationProgress(release) {
+  const percent = uploadPercent(release);
+  const keys = [
+    ["link_lbm", "LBM Link"],
+    ["link_share", "Share Link"],
+    ["smartlink", "Smartlink"]
+  ];
+  if (release.gate_pre_order === "true") keys.push(["link_preorder", "Pre-order Link"]);
+  const details = keys.map(([k, l]) => ({ label: l, value: release[k] ? "Filled" : "Empty" }));
+  return { percent, details };
+}
+function computeMarketingProgress(release, joins) {
+  const booking = joins.bookingByRelease[release.id] || { total: 0, done: 0 };
+  const pitchRequested = release.gate_pitching === "true";
+  const pitchTicket = joins.pitchingByDid[release.did];
+  const total = booking.total + (pitchRequested ? 1 : 0);
+  const done = booking.done + (pitchRequested && pitchTicket?.status === "COMPLETE" ? 1 : 0);
+  const percent = total > 0 ? Math.round(done / total * 100) : 0;
+  const details = [
+    { label: "Booking Entries", value: booking.total ? `${booking.done}/${booking.total} done` : "None" },
+    {
+      label: "Pitching",
+      value: !pitchRequested ? "Not requested" : pitchTicket?.status === "COMPLETE" ? "Complete" : pitchTicket ? `In progress (${pitchTicket.status})` : "Requested, no ticket yet"
+    }
+  ];
+  return { percent, details };
+}
+function computeLegalProgress(release, joins) {
+  const ticket = joins.phuLucByDid[release.did];
+  const fields = [
+    { label: "M\xE3 PL", value: ticket?.data?.maPL || "" },
+    { label: "VCPMC \u0110\u1ED9c Quy\u1EC1n", value: ticket?.data?.vcpmcDocQuyen ? "Yes" : "" },
+    { label: "Gi\xE1 Tr\u1ECB Ph\u1EE5 L\u1EE5c", value: release.phu_luc_gia_tri || "" },
+    { label: "Link Ph\u1EE5 L\u1EE5c", value: release.link_phu_luc || "" },
+    { label: "Ng\xE0y G\u1EEDi", value: release.phu_luc_ngay_gui || "" },
+    { label: "Ng\xE0y K\xFD", value: release.phu_luc_ngay_ky || "" }
+  ];
+  const done = fields.filter((f) => f.value).length;
+  const percent = Math.round(done / fields.length * 100);
+  const details = fields.map((f) => ({ label: f.label, value: f.value || "Not set" }));
+  return { percent, details };
+}
+function TeamPill({ label, percent, details }) {
+  const [hoverEl, setHoverEl] = useState(null);
+  const [pos, setPos] = useState(null);
+  function handleEnter(e) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const width = 220;
+    const left = Math.min(rect.left, window.innerWidth - width - 8);
+    setPos({ top: rect.bottom + 6, left: Math.max(8, left) });
+    setHoverEl(true);
+  }
+  const pct = Number(percent) || 0;
+  const tone = pct >= 100 ? { bg: "rgba(148,163,184,0.18)", fg: "#94a3b8" } : pct > 0 ? { bg: "rgba(250,204,21,0.18)", fg: "#facc15" } : { bg: "rgba(249,115,22,0.20)", fg: "#fb923c" };
+  return /* @__PURE__ */ React.createElement(
+    "span",
+    {
+      onMouseEnter: handleEnter,
+      onMouseLeave: () => setHoverEl(false),
+      style: {
+        display: "inline-flex",
+        alignItems: "center",
+        fontSize: 10,
+        fontWeight: 700,
+        padding: "2px 6px",
+        borderRadius: 4,
+        background: tone.bg,
+        color: tone.fg,
+        position: "relative"
+      }
+    },
+    label,
+    " ",
+    percent,
+    "%",
+    hoverEl && pos && /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        onClick: (e) => e.preventDefault(),
+        style: {
+          position: "fixed",
+          top: pos.top,
+          left: pos.left,
+          width: 220,
+          zIndex: 300,
+          background: "var(--bg-card)",
+          border: "1px solid var(--border-strong)",
+          borderRadius: 8,
+          padding: 10,
+          boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+          textAlign: "left"
+        }
+      },
+      /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, fontWeight: 700, color: "var(--accent)", marginBottom: 6, textTransform: "uppercase" } }, label, " \u2014 ", percent, "%"),
+      details.map((d, i) => /* @__PURE__ */ React.createElement("div", { key: i, style: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11, color: "var(--text-muted)", marginBottom: 2 } }, /* @__PURE__ */ React.createElement("span", null, d.label), /* @__PURE__ */ React.createElement("span", { style: { color: "var(--text)", fontWeight: 600, textAlign: "right" } }, d.value)))
+    )
+  );
+}
+function startOfWeek(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = d.getDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diffToMonday);
+  return d;
+}
+function addDays(date, n) {
+  return new Date(date.getTime() + n * MS_DAY);
+}
+function fmtRange(start, end) {
+  const opts = { day: "2-digit", month: "2-digit" };
+  return `${start.toLocaleDateString("vi-VN", opts)} \u2013 ${end.toLocaleDateString("vi-VN", opts)}`;
+}
+function ReleaseCard({ r, joins }) {
+  const dataP = computeDataProgress(r);
+  const opsP = computeOperationProgress(r);
+  const mktP = computeMarketingProgress(r, joins);
+  const legalP = computeLegalProgress(r, joins);
+  const typeTag = r.single_album_ep === "EP" ? "EP" : r.single_album_ep === "Album" ? "Album" : /kho\s*nh[aạ]c/i.test(r.project_type || "") ? "Kho nh\u1EA1c" : "";
+  return /* @__PURE__ */ React.createElement(
+    Link,
+    {
+      href: `/releases/${r.id}`,
+      style: {
+        display: "block",
+        position: "relative",
+        background: "var(--bg)",
+        border: "1px solid var(--border)",
+        borderRadius: 6,
+        padding: "8px 10px",
+        textDecoration: "none",
+        color: "var(--text)"
+      }
+    },
+    typeTag && /* @__PURE__ */ React.createElement("span", { title: typeTag, style: { position: "absolute", top: 0, right: 0, padding: "1px 6px", fontSize: 9, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", color: "#fff", background: typeTag === "Album" ? "#7b3fe4" : typeTag === "EP" ? "#d6684a" : "#2a8c6a", borderRadius: "0 6px 0 6px" } }, typeTag),
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 700, paddingRight: typeTag ? 44 : 0 } }, r.title || "\u2014"),
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--text-faint)" } }, r.main_artist || "\u2014"),
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "var(--text-faint)", marginTop: 2 } }, fmtDate(r.release_date), " \xB7 ", r.did || "\u2014"),
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, fontWeight: 700, color: "var(--accent)", textTransform: "uppercase", marginTop: 2 } }, r.project_type || "No Package Yet"),
+    /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 } }, /* @__PURE__ */ React.createElement(TeamPill, { label: "Data", percent: dataP.percent, details: dataP.details }), /* @__PURE__ */ React.createElement(TeamPill, { label: "Ops", percent: opsP.percent, details: opsP.details }), /* @__PURE__ */ React.createElement(TeamPill, { label: "Mkt", percent: mktP.percent, details: mktP.details }), /* @__PURE__ */ React.createElement(TeamPill, { label: "Legal", percent: legalP.percent, details: legalP.details }))
+  );
+}
+export default function CalendarPage() {
+  const [releases, setReleases] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [teamJoins, setTeamJoins] = useState({ bookingByRelease: {}, pitchingByDid: {}, phuLucByDid: {} });
+  const [query, setQuery] = useState("");
+  const [view, setView] = useState("calendar");
+  const [day, setDay] = useState(localDateStr(/* @__PURE__ */ new Date()));
+  const [dayReleases, setDayReleases] = useState([]);
+  const [dayJoins, setDayJoins] = useState({ bookingByRelease: {}, pitchingByDid: {}, phuLucByDid: {} });
+  const [dayLoading, setDayLoading] = useState(false);
   useEffect(() => {
-    const calc = () => {
-      const cs = getComputedStyle(document.documentElement);
-      const tb = parseFloat(cs.getPropertyValue("--topbar-height")) || 52, bb = parseFloat(cs.getPropertyValue("--bottombar-height")) || 46;
-      const w = window.innerWidth, h = window.innerHeight;
-      setG({ w, h, tb, bb, x0: desktop ? 262 : 14, xt: w - (desktop ? 16 : 9), base: tb + 16 });
-    };
-    calc();
-    window.addEventListener("resize", calc);
-    return () => window.removeEventListener("resize", calc);
-  }, [desktop]);
-  return g;
-}
-function Flower({ type, x, y, pal, onClick, delay, title, big }) {
-  const k = big ? 1.5 : 1.25;
-  const petals = (rots, rx, ry, dy, fill) => rots.map((r) => /* @__PURE__ */ React.createElement("ellipse", { key: r, className: S.petal, cx: "0", cy: dy, rx, ry, fill, stroke: pal.edge, strokeWidth: "0.5", transform: `rotate(${r})` }));
-  return /* @__PURE__ */ React.createElement("g", { transform: `translate(${x} ${y}) scale(${k})`, onClick, style: { cursor: "pointer" } }, /* @__PURE__ */ React.createElement("title", null, title), /* @__PURE__ */ React.createElement("g", { className: S.flower, style: { animationDelay: `${delay}s` } }, type === "bud" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { className: S.petal, d: "M0 -1 C-4 -6 -3 -12 0 -15 C3 -12 4 -6 0 -1Z", fill: pal.bud, stroke: pal.edge, strokeWidth: "0.5" }), /* @__PURE__ */ React.createElement("path", { d: "M-3 -1 C-3 3 3 3 3 -1 C1 0 -1 0 -3 -1Z", fill: "#5b8a3c" })) : /* @__PURE__ */ React.createElement(React.Fragment, null, type === "half" ? petals([-50, 0, 50], 3.1, 4.4, -4.2, pal.petal) : petals([0, 72, 144, 216, 288], 3.4, 4.6, -4.4, pal.petal), type === "double" && petals([36, 108, 180, 252, 324], 2.1, 3, -2.6, pal.petal), /* @__PURE__ */ React.createElement("circle", { cx: "0", cy: "0", r: "1.6", fill: pal.core }), type !== "half" && [0, 72, 144, 216, 288].map((r) => /* @__PURE__ */ React.createElement("line", { key: r, x1: "0", y1: "0", x2: "0", y2: "-3", stroke: pal.core, strokeWidth: "0.35", transform: `rotate(${r + 36})` })))), /* @__PURE__ */ React.createElement("circle", { r: "9", fill: "transparent" }));
-}
-function Envelope({ x, y, unread, onClick, sway, title }) {
-  return /* @__PURE__ */ React.createElement("g", { transform: `translate(${x} ${y})`, onClick, style: { cursor: "pointer" }, className: unread ? S.unread : void 0 }, /* @__PURE__ */ React.createElement("title", null, title), /* @__PURE__ */ React.createElement("line", { x1: "0", y1: "-14", x2: "0", y2: "0", stroke: "#8a5a2b", strokeWidth: "1" }), /* @__PURE__ */ React.createElement("g", { className: sway ? S.sway : void 0 }, /* @__PURE__ */ React.createElement("rect", { x: "-13", y: "0", width: "26", height: "17", rx: "2", fill: "#fff4d6", stroke: "#d9a300", strokeWidth: "1" }), /* @__PURE__ */ React.createElement("path", { d: "M-13 0 L0 10 L13 0", fill: "none", stroke: "#d9a300", strokeWidth: "1" }), /* @__PURE__ */ React.createElement("circle", { cx: "0", cy: "10", r: "3.4", fill: "#d62828" })), /* @__PURE__ */ React.createElement("rect", { x: "-14", y: "-2", width: "28", height: "22", fill: "transparent" }));
-}
-function Wind({ color, w, h, anchor, onDone }) {
-  const [ph, setPh] = useState(0);
-  const done = useRef(onDone);
-  done.current = onDone;
-  useEffect(() => {
-    whoosh(0.28);
-    const t1 = setTimeout(() => setPh(1), 60), t2 = setTimeout(() => setPh(2), 3e3), t3 = setTimeout(() => done.current(), 4900);
+    if (view !== "day" || !supabase || !day) return;
+    let alive = true;
+    (async () => {
+      setDayLoading(true);
+      const { data } = await supabase.from("releases").select(
+        "id, did, title, main_artist, project_type, release_date, release_category, single_album_ep, meta_audio, meta_artwork, meta_working_files, meta_lyric, meta_mv, meta_doc, gate_artist_profile, gate_artist_photo, gate_project_proposal, gate_pitching, gate_pre_order, link_lbm, link_share, smartlink, link_preorder, phu_luc_gia_tri, link_phu_luc, phu_luc_ngay_gui, phu_luc_ngay_ky"
+      ).is("cancelled_at", null).eq("release_date", day).order("title");
+      const rows = data || [];
+      const joins = await loadTeamJoins(rows);
+      if (!alive) return;
+      setDayReleases(rows);
+      setDayJoins(joins);
+      setDayLoading(false);
+    })();
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
+      alive = false;
     };
+  }, [view, day]);
+  const shiftDay = (n) => {
+    const [y, m, d] = day.split("-").map(Number);
+    setDay(localDateStr(new Date(y, m - 1, d + n)));
+  };
+  const weeks = useMemo(() => {
+    const thisStart = startOfWeek(/* @__PURE__ */ new Date());
+    return [
+      { key: "last", label: "Last Week", start: addDays(thisStart, -7) },
+      { key: "this", label: "This Week", start: thisStart },
+      { key: "next", label: "Next Week", start: addDays(thisStart, 7) }
+    ].map((w) => ({ ...w, end: addDays(w.start, 6) }));
   }, []);
-  const pos = ph === 0 ? { left: w * 0.34, top: -70, transform: "rotate(-12deg) scale(1)", transition: "none" } : ph === 1 ? { left: w * 0.6, top: h * 0.46, transform: "rotate(24deg) scale(1.1)", transition: "left 2.9s ease-in-out, top 2.9s cubic-bezier(.3,.1,.5,1), transform 2.9s ease-in-out" } : { left: anchor.x - 13, top: anchor.y, transform: "rotate(0deg) scale(0.9)", transition: "left 1.8s ease-in-out, top 1.8s ease-in-out, transform 1.8s ease-in-out" };
-  return /* @__PURE__ */ React.createElement("div", { className: S.windLayer, "aria-hidden": "true" }, Array.from({ length: 8 }, (_, i) => /* @__PURE__ */ React.createElement("span", { key: `l${i}`, className: S.windLine, style: { top: `${8 + i * 11 % 82}vh`, width: `${34 + i * 9 % 30}vw`, animationDelay: `${i * 0.22}s` } })), Array.from({ length: 38 }, (_, i) => /* @__PURE__ */ React.createElement("span", { key: `p${i}`, className: `${S.windPetal} ${color === "dao" ? S.pinkP : S.yellowP}`, style: { top: `${4 + i * 17 % 88}vh`, width: 14 + i * 5 % 14, height: 14 + i * 5 % 14, animationDelay: `${0.1 + i % 12 * 0.25}s`, animationDuration: `${3.2 + i * 3 % 14 / 10}s`, "--dy": `${(i % 7 - 3) * 9}vh`, "--rot": `${(i % 2 ? 1 : -1) * (360 + i * 11)}deg` } })), /* @__PURE__ */ React.createElement("svg", { className: S.letter, style: pos, width: "28", height: "20", viewBox: "-14 0 28 20" }, /* @__PURE__ */ React.createElement("rect", { x: "-13", y: "1", width: "26", height: "17", rx: "2", fill: "#fff4d6", stroke: "#d9a300" }), /* @__PURE__ */ React.createElement("path", { d: "M-13 1 L0 11 L13 1", fill: "none", stroke: "#d9a300" }), /* @__PURE__ */ React.createElement("circle", { cx: "0", cy: "11", r: "3.4", fill: "#d62828" })));
-}
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = a + 1831565813 >>> 0;
-    let t = a;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-function buildTree(w, h, tb, xt, desktop) {
-  const r = rng(20270206), limbs = [], paths = [], dots = [], flowers = [], bark = [];
-  const xr = xt + 12, topY = tb + 6, K = desktop ? 1 : 0.42;
-  const trunkW = (y) => (desktop ? 40 : 18) + (desktop ? 100 : 36) * Math.exp(-(h - y) / (h * 0.11));
-  const left = [], right = [];
-  for (let y = h + 4; y >= topY; y -= 18) {
-    const wob = Math.sin(y * 0.05) * 2.5;
-    left.push(`${(xr - trunkW(y) + wob).toFixed(1)} ${y.toFixed(1)}`);
-  }
-  right.push(`${xr} ${topY}`, `${xr} ${h + 4}`);
-  const trunk = `M${left.join(" L")} L${right.join(" L")}Z`;
-  for (let k = 0; k < (desktop ? 26 : 9); k++) {
-    const y0 = topY + r() * (h - topY - 60), x0 = xr - 8 - r() * (trunkW(y0) - 12);
-    bark.push(`M${x0.toFixed(1)} ${y0.toFixed(1)} l${(r() * 3 - 1.5).toFixed(1)} ${(14 + r() * 40).toFixed(1)}`);
-  }
-  const clampY = (y) => Math.max(topY + 2, y);
-  const seg = (x, y, ang, len, wd, depth, ctx) => {
-    const bend = (r() - 0.5) * 0.4, ex = x + Math.cos(ang) * len, ey = clampY(y + Math.sin(ang) * len);
-    const cx = x + Math.cos(ang + bend) * len * 0.55, cy = clampY(y + Math.sin(ang + bend) * len * 0.55);
-    paths.push({ d: `M${x.toFixed(1)} ${y.toFixed(1)} Q${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`, w: Math.max(1, wd) });
-    for (let k = 0, n = Math.floor(len / 7); k < n && ctx.d < ctx.dCap; k++, ctx.d++) {
-      const t = 0.2 + k / Math.max(1, n) * 0.8, px = (1 - t) * (1 - t) * x + 2 * t * (1 - t) * cx + t * t * ex, py = (1 - t) * (1 - t) * y + 2 * t * (1 - t) * cy + t * t * ey;
-      dots.push({ x: px + (r() - 0.5) * 10, y: clampY(py + (r() - 0.5) * 10), r: 2 + r() * 3.4 });
-    }
-    if (depth >= 2 && ctx.f < ctx.fCap && r() < 0.7) {
-      flowers.push({ x: ex, y: ey, i: flowers.length, big: r() < 0.3 });
-      ctx.f++;
-    }
-    if (depth < 4 && len > 16) for (let k = 0; k < 2; k++) {
-      if (k && depth >= 3 && r() < 0.4) continue;
-      seg(x + (ex - x) * (k ? 1 : 0.6), y + (ey - y) * (k ? 1 : 0.6), ang + (k ? 1 : -1) * (0.35 + r() * 0.3) - 0.05, len * (0.6 + r() * 0.12), wd * 0.62, depth + 1, ctx);
-    }
-  };
-  const limb = (x, y, ang, len, w0, w1, bend, nTw, twLen, twUp) => {
-    const ex = x + Math.cos(ang) * len, ey = clampY(y + Math.sin(ang) * len), cx = x + Math.cos(ang + bend) * len * 0.5, cy = clampY(y + Math.sin(ang + bend) * len * 0.5), N = 14, pts = [];
-    for (let k = 0; k <= N; k++) {
-      const t = k / N;
-      pts.push([(1 - t) * (1 - t) * x + 2 * t * (1 - t) * cx + t * t * ex, (1 - t) * (1 - t) * y + 2 * t * (1 - t) * cy + t * t * ey]);
-    }
-    for (let k = 0; k < N; k++) limbs.push({ d: `M${pts[k][0].toFixed(1)} ${pts[k][1].toFixed(1)} L${pts[k + 1][0].toFixed(1)} ${pts[k + 1][1].toFixed(1)}`, w: w0 + (w1 - w0) * (k / N) });
-    for (let k = 0; k < nTw; k++) {
-      const t = 0.12 + 0.86 * (k + r() * 0.6) / nTw, at = Math.min(N - 1, Math.floor(t * N)), a = pts[at], b = pts[at + 1], dir = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const up = r() < twUp ? -1 : 1, spread = (0.55 + r() * 0.7) * up;
-      seg(a[0], a[1], dir + spread * (Math.cos(dir) < 0 ? -1 : 1) * -1, twLen * (1 - 0.45 * t) * (0.7 + r() * 0.6), 3.2 * (1 - 0.5 * t), 1, { d: 0, f: 0, dCap: desktop ? 15 : 8, fCap: desktop ? 2 : 1 });
-    }
-  };
-  const L = desktop ? Math.min(w * 0.5, 640) : Math.min(w * 0.55, 200);
-  limb(xr - trunkW(topY + 70 * K) * 0.55, topY + 80 * K, Math.PI + 0.1, L, desktop ? 32 : 11, 4, -0.18, desktop ? 15 : 5, 120 * (desktop ? 1 : 0.5), 0.7);
-  limb(xr - 16, topY + 150 * K, Math.PI + 0.55, L * 0.5, desktop ? 20 : 8, 3, 0.2, desktop ? 8 : 3, 100 * (desktop ? 1 : 0.5), 0.8);
-  limb(xr - 14, topY + 40 * K, Math.PI + 0.25, L * 0.36, desktop ? 14 : 6, 2.6, 0.1, desktop ? 6 : 2, 80 * (desktop ? 1 : 0.5), 0.8);
-  limb(xr - trunkW(h * 0.5) * 0.7, h * 0.46, Math.PI - 0.35, L * 0.42, desktop ? 20 : 8, 3, 0.25, desktop ? 8 : 3, 90 * (desktop ? 1 : 0.5), 0.75);
-  limb(xr - trunkW(h * 0.72) * 0.8, h * 0.68, Math.PI - 0.15, L * 0.3, desktop ? 16 : 7, 2.8, 0.2, desktop ? 6 : 2, 80 * (desktop ? 1 : 0.5), 0.7);
-  return { trunk, bark, limbs, paths, dots, flowers };
-}
-function Tree({ w, h, tb, xt, desktop, pal, hit }) {
-  const t = useMemo(() => buildTree(w, h, tb, xt, desktop), [w, h, tb, xt, desktop]);
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("g", { fill: "none", strokeLinecap: "round", strokeLinejoin: "round", style: { cursor: "pointer" }, onClick: hit }, /* @__PURE__ */ React.createElement("path", { d: t.trunk, fill: "#3c2210", stroke: "#241208", strokeWidth: "1.5", style: { pointerEvents: "all" } }), t.bark.map((d, i) => /* @__PURE__ */ React.createElement("path", { key: `b${i}`, d, stroke: "#6b4a2b", strokeWidth: "1.6", style: { pointerEvents: "none" } })), t.limbs.map((q, i) => /* @__PURE__ */ React.createElement("path", { key: `m${i}`, d: q.d, stroke: "#5a3a24", strokeWidth: q.w, style: { pointerEvents: "stroke" } })), t.paths.map((q, i) => /* @__PURE__ */ React.createElement("path", { key: i, d: q.d, stroke: "#7a5233", strokeWidth: q.w, style: { pointerEvents: "stroke" } }))), t.dots.map((d, i) => /* @__PURE__ */ React.createElement("circle", { key: i, cx: d.x, cy: d.y, r: d.r, fill: pal.petal, stroke: pal.edge, strokeWidth: "0.4", onClick: hit, style: { cursor: "pointer", transition: "fill 0.5s" } })), t.flowers.map((f) => /* @__PURE__ */ React.createElement(Flower, { key: `f${f.i}`, type: SHAPES[(f.i * 3 + 1) % SHAPES.length], x: f.x, y: f.y, pal, onClick: hit, delay: f.i * 0.37 % 3, title: `Hoa ${pal.name} \u2014 b\u1EA5m \u0111\u1EC3 \u0111\u1ED5i m\xE0u`, big: f.big })));
-}
-export default function TetBranch({ desktop, color, pin, unlocked, letters, onToggle, onPin, onOpenLetter, wind, onWindDone }) {
-  const g = useGeo(desktop);
   useEffect(() => {
-    document.documentElement.style.setProperty("--tet-bar", PAL[color].petal);
-    return () => document.documentElement.style.removeProperty("--tet-bar");
-  }, [color]);
-  useEffect(() => {
-    document.documentElement.setAttribute("data-tetbranch", "1");
-    return () => document.documentElement.removeAttribute("data-tetbranch");
+    if (!supabase || weeks.length === 0) return;
+    const rangeStart = weeks[0].start;
+    const rangeEnd = addDays(weeks[weeks.length - 1].end, 1);
+    (async () => {
+      setLoading(true);
+      const { data } = await supabase.from("releases").select(
+        "id, did, title, main_artist, project_type, release_date, release_category, single_album_ep, meta_audio, meta_artwork, meta_working_files, meta_lyric, meta_mv, meta_doc, gate_artist_profile, gate_artist_photo, gate_project_proposal, gate_pitching, gate_pre_order, link_lbm, link_share, smartlink, link_preorder, phu_luc_gia_tri, link_phu_luc, phu_luc_ngay_gui, phu_luc_ngay_ky"
+      ).is("cancelled_at", null).gte("release_date", localDateStr(rangeStart)).lt("release_date", localDateStr(rangeEnd)).order("release_date");
+      const rows = data || [];
+      setReleases(rows);
+      setTeamJoins(await loadTeamJoins(rows));
+      setLoading(false);
+    })();
   }, []);
-  if (!g) return null;
-  const { w, h, tb, x0, xt, base } = g;
-  const pal = PAL[color];
-  const ay = (x, s) => base + s * 4.5 * Math.sin(x * 0.075);
-  const strand = (s) => {
-    let d = "";
-    for (let x = xt - 6; x >= x0; x -= 6) d += `${d ? "L" : "M"}${x} ${ay(x, s).toFixed(1)}`;
-    return d;
-  };
-  const hit = (e) => {
-    e.stopPropagation();
-    onToggle();
-  };
-  const slots = [];
-  {
-    let x = xt - 78, i = 0;
-    while (x > x0 + 24) {
-      slots.push({ x, i });
-      x -= 74 + i * 17 % 26;
-      i += 1;
+  async function loadTeamJoins(rows) {
+    const releaseIds = rows.map((r) => r.id);
+    const dids = rows.map((r) => r.did).filter(Boolean);
+    if (!supabase || releaseIds.length === 0) return { bookingByRelease: {}, pitchingByDid: {}, phuLucByDid: {} };
+    const [bookingsResult, tabsResult] = await Promise.all([
+      supabase.from("media_booking_entries").select("release_id, status").in("release_id", releaseIds),
+      supabase.from("ticket_tabs").select("id, key").in("key", ["pitching", "phu_luc"])
+    ]);
+    const bookingByRelease = {};
+    (bookingsResult.data || []).forEach((b) => {
+      if (!bookingByRelease[b.release_id]) bookingByRelease[b.release_id] = { total: 0, done: 0 };
+      bookingByRelease[b.release_id].total++;
+      if (isBookingDone(b.status)) bookingByRelease[b.release_id].done++;
+    });
+    const tabByKey = {};
+    (tabsResult.data || []).forEach((t) => tabByKey[t.key] = t);
+    const pitchingByDid = {};
+    const phuLucByDid = {};
+    if (dids.length) {
+      const [pitchingRes, phuLucRes] = await Promise.all([
+        tabByKey.pitching ? supabase.from("tickets").select("status, data").eq("tab_id", tabByKey.pitching.id).is("deleted_at", null).filter("data->>releaseId", "in", `(${dids.join(",")})`) : Promise.resolve({ data: [] }),
+        tabByKey.phu_luc ? supabase.from("tickets").select("data").eq("tab_id", tabByKey.phu_luc.id).is("deleted_at", null).filter("data->>releaseId", "in", `(${dids.join(",")})`) : Promise.resolve({ data: [] })
+      ]);
+      (pitchingRes.data || []).forEach((t) => {
+        const did = t.data?.releaseId;
+        if (did) pitchingByDid[did] = t;
+      });
+      (phuLucRes.data || []).forEach((t) => {
+        const did = t.data?.releaseId;
+        if (did) phuLucByDid[did] = t;
+      });
     }
+    return { bookingByRelease, pitchingByDid, phuLucByDid };
   }
-  const anchor = { x: xt - 70 - letters.length * 38, y: base + 14 };
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("svg", { className: S.branchSvg, width: w, height: h, viewBox: `0 0 ${w} ${h}`, "aria-label": "C\xE0nh mai \u0111\xE0o" }, /* @__PURE__ */ React.createElement(Tree, { w, h, tb, xt, desktop, pal, hit }), /* @__PURE__ */ React.createElement("g", { fill: "none", strokeLinecap: "round", style: { pointerEvents: "stroke", cursor: "pointer" }, onClick: hit }, /* @__PURE__ */ React.createElement("path", { d: strand(1), stroke: "#5a3418", strokeWidth: "4" }), /* @__PURE__ */ React.createElement("path", { d: strand(-1), stroke: "#8a5226", strokeWidth: "3.2" }), /* @__PURE__ */ React.createElement("path", { d: strand(1), stroke: "transparent", strokeWidth: "16" })), slots.map(({ x, i }) => {
-    const fy = ay(x, 1) + (i % 2 ? 22 : 14);
-    return /* @__PURE__ */ React.createElement("g", { key: i }, /* @__PURE__ */ React.createElement("path", { d: `M${x} ${ay(x, 1).toFixed(1)} Q${x + 4} ${(ay(x, 1) + fy) / 2} ${x} ${fy - 6}`, stroke: "#5a3418", strokeWidth: "1.3", fill: "none" }), /* @__PURE__ */ React.createElement(Flower, { type: SHAPES[i % SHAPES.length], x, y: fy, pal, onClick: hit, delay: i * 0.37 % 3, title: `Hoa ${pal.name} \u2014 b\u1EA5m \u0111\u1EC3 \u0111\u1ED5i m\xE0u`, big: i % 4 === 0 }));
-  }), ["mai", "dao"].map((c, k) => {
-    if (!unlocked[c]) return null;
-    const s = slots[1 + k * 2] || slots[0];
-    if (!s) return null;
-    const px = s.x + 4, py = ay(s.x, 1) + 52, on = pin === c;
-    return /* @__PURE__ */ React.createElement("g", { key: c, onClick: (e) => {
-      e.stopPropagation();
-      onPin(c);
-    }, style: { cursor: "pointer" } }, /* @__PURE__ */ React.createElement("title", null, on ? `\u0110ang ghim m\xE0u ${PAL[c].name} \u2014 b\u1EA5m \u0111\u1EC3 th\u1EA3` : `N\u1EE5 \u0111\u1EB7c bi\u1EC7t: ghim c\xE2y lu\xF4n n\u1EDF hoa ${PAL[c].name}`), /* @__PURE__ */ React.createElement("line", { x1: s.x, y1: ay(s.x, 1) + 26, x2: px, y2: py - 14, stroke: "#5a3418", strokeWidth: "1.1" }), /* @__PURE__ */ React.createElement("circle", { cx: px, cy: py - 6, r: on ? 13 : 11, fill: "none", stroke: "#ffc83d", strokeWidth: on ? 2.2 : 1.2, className: S.glow }), /* @__PURE__ */ React.createElement("path", { d: `M${px} ${py} C${px - 7} ${py - 8} ${px - 5} ${py - 18} ${px} ${py - 22} C${px + 5} ${py - 18} ${px + 7} ${py - 8} ${px} ${py}Z`, fill: PAL[c].bud, stroke: PAL[c].edge, strokeWidth: "0.8" }), on && /* @__PURE__ */ React.createElement("text", { x: px, y: py + 12, textAnchor: "middle", fontSize: "10" }, "\u{1F512}"));
-  }), letters.map((l, i) => /* @__PURE__ */ React.createElement(Envelope, { key: l.id, x: xt - 70 - i * 38, y: base + 14, unread: !l.read, sway: true, onClick: () => onOpenLetter(l.id), title: l.read ? "Th\u01B0 \u0111\xE3 \u0111\u1ECDc \u2014 b\u1EA5m \u0111\u1EC3 \u0111\u1ECDc l\u1EA1i" : "C\xF3 th\u01B0 m\u1EDBi! B\u1EA5m \u0111\u1EC3 \u0111\u1ECDc" }))), wind && desktop && /* @__PURE__ */ React.createElement(Wind, { key: wind.id, color: wind.color, w, h, anchor, onDone: () => onWindDone(wind.color) }));
+  function releasesForWeek(week) {
+    return releases.filter((r) => {
+      if (!r.release_date) return false;
+      const day2 = String(r.release_date).slice(0, 10);
+      return day2 >= localDateStr(week.start) && day2 <= localDateStr(week.end);
+    }).filter((r) => matchesQuery(r, query));
+  }
+  function dateGroups(weekReleases) {
+    const groups = {};
+    weekReleases.forEach((r) => {
+      const date = r.release_date || "\u2014";
+      if (!groups[date]) groups[date] = [];
+      groups[date].push(r);
+    });
+    Object.keys(groups).forEach((date) => {
+      groups[date].sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+    });
+    return Object.keys(groups).sort((a, b) => a === "\u2014" ? 1 : b === "\u2014" ? -1 : new Date(b) - new Date(a)).map((date) => ({ date, items: groups[date] }));
+  }
+  return /* @__PURE__ */ React.createElement(AppShell, null, /* @__PURE__ */ React.createElement("div", { className: styles.page }, /* @__PURE__ */ React.createElement("div", { className: styles.container, style: { maxWidth: 1400 } }, /* @__PURE__ */ React.createElement("div", { className: styles.eyebrow }, "// Overview"), /* @__PURE__ */ React.createElement("h1", { className: styles.title }, "Calendar"), /* @__PURE__ */ React.createElement("p", { style: { color: "var(--text-faint)", fontSize: 12, marginTop: -16, marginBottom: 24 } }, "Releases by release date \u2014 last, this, and next week, grouped by date. Each card shows its package/stage."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4, marginBottom: 16 } }, [["calendar", "Calendar"], ["day", "Day"], ["kanban", "Kanban"]].map(([k, l]) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: k,
+      type: "button",
+      onClick: () => setView(k),
+      className: `${styles.tabBtn} ${view === k ? styles.tabBtnActive : ""}`,
+      style: { border: view === k ? "1px solid var(--accent)" : "1px solid var(--border)", borderRadius: 6, background: view === k ? "rgba(255,107,26,0.1)" : "transparent" }
+    },
+    l
+  ))), view === "kanban" ? /* @__PURE__ */ React.createElement(ReleaseKanban, null) : view === "day" ? /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 12 } }, /* @__PURE__ */ React.createElement("button", { type: "button", className: styles.btnSecondary, onClick: () => shiftDay(-1) }, "\u2039"), /* @__PURE__ */ React.createElement(DateInput, { className: styles.input, style: { maxWidth: 170 }, value: day, onChange: (e) => e.target.value && setDay(e.target.value) }), /* @__PURE__ */ React.createElement("button", { type: "button", className: styles.btnSecondary, onClick: () => shiftDay(1) }, "\u203A"), /* @__PURE__ */ React.createElement("button", { type: "button", className: styles.btnSecondary, onClick: () => setDay(localDateStr(/* @__PURE__ */ new Date())) }, "H\xF4m nay"), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "var(--text-faint)" } }, fmtDate(day), " \xB7 ", dayReleases.filter((r) => matchesQuery(r, query)).length, " release")), /* @__PURE__ */ React.createElement(SearchBox, { value: query, onChange: setQuery, placeholder: "Search this list\u2026" }), dayLoading ? /* @__PURE__ */ React.createElement(LoadingSkeleton, null) : dayReleases.filter((r) => matchesQuery(r, query)).length === 0 ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--text-faint)" } }, "Kh\xF4ng c\xF3 release n\xE0o trong ng\xE0y n\xE0y.") : /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 10 } }, dayReleases.filter((r) => matchesQuery(r, query)).map((r) => /* @__PURE__ */ React.createElement(ReleaseCard, { key: r.id, r, joins: dayJoins })))) : /* @__PURE__ */ React.createElement(React.Fragment, null, !loading && /* @__PURE__ */ React.createElement(SearchBox, { value: query, onChange: setQuery, placeholder: "Search this list\u2026" }), loading ? /* @__PURE__ */ React.createElement(LoadingSkeleton, null) : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 16, alignItems: "flex-start", overflowX: "auto" } }, weeks.map((week) => {
+    const weekReleases = releasesForWeek(week);
+    const groups = dateGroups(weekReleases);
+    return /* @__PURE__ */ React.createElement("div", { key: week.key, style: { flex: "1 1 0", minWidth: 280, background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 8, padding: 12 } }, /* @__PURE__ */ React.createElement("div", { style: { marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: week.key === "this" ? "var(--accent)" : "var(--text)" } }, week.label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--text-faint)" } }, fmtRange(week.start, week.end), " \xB7 ", weekReleases.length, " release", weekReleases.length === 1 ? "" : "s")), groups.length === 0 ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--text-faint)" } }, "No releases this week.") : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 12 } }, groups.map(({ date, items }) => /* @__PURE__ */ React.createElement("div", { key: date }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, fontWeight: 700, color: "var(--text-faint)", textTransform: "uppercase", marginBottom: 6 } }, date === "\u2014" ? "No Date" : fmtDate(date), " ", /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 400 } }, "(", items.length, ")")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6 } }, items.map((r) => /* @__PURE__ */ React.createElement(ReleaseCard, { key: r.id, r, joins: teamJoins })))))));
+  }))))));
 }
