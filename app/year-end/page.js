@@ -158,8 +158,7 @@ export default function YearEndPage() {
     return () => { dead = true; };
   }, [year]);
 
-  async function exportXlsx() {
-    if (!data) return;
+  async function buildWorkbook() {
     const XLSX = await import("xlsx");
     const wb = XLSX.utils.book_new();
     for (const s of yearEndSheets(data)) {
@@ -169,7 +168,29 @@ export default function YearEndPage() {
       ws["!cols"] = w.map((wch) => ({ wch }));
       XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
     }
+    return { XLSX, wb };
+  }
+
+  async function exportXlsx() {
+    if (!data) return;
+    const { XLSX, wb } = await buildWorkbook();
     XLSX.writeFile(wb, `VIEENT_ON_RECORD_${data.year}.xlsx`);
+  }
+
+  // Round 901 — the same workbook, converted into a Google Sheet in Drive (Apps Script v21)
+  const [gsheet, setGsheet] = useState({ busy: false, url: "", err: "" });
+  async function exportGoogleSheet() {
+    if (!data || gsheet.busy) return;
+    setGsheet({ busy: true, url: "", err: "" });
+    try {
+      const { XLSX, wb } = await buildWorkbook();
+      const xlsx = XLSX.write(wb, { type: "base64", bookType: "xlsx" });
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch("/api/year-end/sheet", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` }, body: JSON.stringify({ year: data.year, xlsx }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.url) throw new Error(j.error || `HTTP ${res.status}`);
+      setGsheet({ busy: false, url: j.url, err: "" });
+    } catch (e) { setGsheet({ busy: false, url: "", err: String(e.message || e) }); }
   }
 
   const o = data?.overview;
@@ -188,6 +209,9 @@ export default function YearEndPage() {
           <style>{"@keyframes yePulse{0%,100%{box-shadow:0 0 0 0 rgba(255,122,26,0)}50%{box-shadow:0 0 0 7px rgba(255,122,26,.35)}}@media (prefers-reduced-motion: reduce){.ye-blink{animation:none!important;outline:3px solid #ffb673}}"}</style>
           <button className={stale ? "ye-blink" : undefined} style={{ ...btn, ...(stale ? { animation: "yePulse 1.2s ease-in-out infinite" } : null) }} onClick={load} disabled={busy}>{busy ? "Đang tính…" : data ? "Tính lại" : "Tạo báo cáo"}</button>
           <button style={{ ...btn, background: data ? "#1f9d55" : "#888" }} onClick={exportXlsx} disabled={!data}>Xuất Excel</button>
+          {["dev", "admin"].includes(String(profile?.role || "").toLowerCase()) && <button style={{ ...btn, background: data ? "#1a73e8" : "#888" }} onClick={exportGoogleSheet} disabled={!data || gsheet.busy}>{gsheet.busy ? "Đang tạo Google Sheet…" : "Xuất Google Sheet"}</button>}
+          {gsheet.url && <a href={gsheet.url} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 700 }}>Mở Google Sheet →</a>}
+          {gsheet.err && <span style={{ fontSize: 12, color: "#d33" }}>{gsheet.err}</span>}
           {data && <span style={{ fontSize: 12, color: "var(--text-faint)" }}>Tạo lúc {data.generatedAt.slice(0, 16).replace("T", " ")} UTC{cacheInfo?.by ? ` · bởi ${cacheInfo.by}` : ""}{cacheInfo?.unsaved ? " · chưa lưu được cho người khác (chạy SQL Round 892)" : ""}</span>}
           {stale && <span style={{ fontSize: 12, fontWeight: 700, color: "#c2570c" }}>{data ? `Số liệu đã ${ageH != null ? Math.floor(ageH) : "?"} giờ chưa tính lại (quá 4 giờ) — nên bấm "Tính lại".` : "Chưa có báo cáo đã lưu — bấm \"Tạo báo cáo\"."}</span>}
         </div>
