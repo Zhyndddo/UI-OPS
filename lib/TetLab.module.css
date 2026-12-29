@@ -5,9 +5,12 @@
 .brBack { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .brFront { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
 .brBox { position: absolute; }
-.brBox > img:first-child { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
-.mirror > img:first-child { transform: scaleX(-1); }
-.pokeFlower { position: absolute; width: 8.5%; translate: -50% -50%; pointer-events: auto; cursor: pointer; transform-origin: 50% 100%; animation: tetBloomSway 3.6s ease-in-out infinite; user-select: none; -webkit-user-drag: none; }
+.layer { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; transition: opacity 0.9s ease; }
+.mirror > .layer, .mirror > .hitSvg { transform: scaleX(-1); }
+.hitSvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.hitSvg path { pointer-events: auto; cursor: pointer; }
+.flutter { animation: tetFlutter 1s ease-out; }
+@keyframes tetFlutter { 0% { transform: rotate(0); } 18% { transform: rotate(-2.2deg); } 40% { transform: rotate(1.8deg); } 62% { transform: rotate(-1deg); } 82% { transform: rotate(0.5deg); } 100% { transform: rotate(0); } }
 .hangLetter { position: absolute; translate: -50% 0; pointer-events: auto; cursor: pointer; overflow: visible; }
 .branchSvg g { pointer-events: auto; } /* flowers, letters, pin buds are clickable; the svg itself stays click-through */
 .flower { transform-box: fill-box; transform-origin: 50% 100%; animation: tetBloomSway 3.6s ease-in-out infinite; }
