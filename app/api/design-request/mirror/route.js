@@ -51,7 +51,10 @@ export async function POST(request) {
     const onPlat = L.combos.filter((x) => lc(x.platform) === lc(platform));
     if (!onPlat.length) return await skip(`Platform "${platform}" không có trong BACKLOG A4:F100 của nhóm ${who.team}.`);
     const onType = onPlat.filter((x) => lc(x.type) === lc(designType));
-    if (!onType.length) return await skip(`Design type "${designType}" không có trong BACKLOG A4:F100 cho ${platform} (nhóm ${who.team}). Có: ${[...new Set(onPlat.map((x) => x.type))].join(", ")}.`);
+    if (!onType.length) {
+      const have = [...new Set(onPlat.map((x) => x.type).filter(Boolean))];
+      return await skip(have.length ? `Design type "${designType}" không có trong BACKLOG A4:F100 cho ${platform} (nhóm ${who.team}). Có: ${have.join(", ")}.` : `Platform "${platform}" có trong BACKLOG (hàng ${onPlat[0].row}) nhưng ô "Loại Artwork" đang trống. Điền loại (ví dụ Other) rồi bấm Thử lại.`);
+    }
     platform = onType[0].platform; designType = onType[0].type;
     const want = [m && m[1].trim(), String(d.size || "").trim()].filter(Boolean).map(lc);
     const hit = onType.find((x) => x.ratio && want.includes(lc(x.ratio)));

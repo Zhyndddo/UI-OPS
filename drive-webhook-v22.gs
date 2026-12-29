@@ -801,8 +801,8 @@ function designList_(bk, col) {
 // Round 902 — the TRUE list of what can be ordered: BACKLOG!A4:F100. Group = team tab, Platform, Loại Artwork (design type), Ratio, Size.
 function designCatalog_(bk) {
   const clean = function (v) { return String(v == null ? '' : v).replace(/[\u200a\u00a0\u2009]/g, ' ').replace(/\s+/g, ' ').trim(); };
-  return bk.getRange('A4:F100').getValues().map(function (r) { return { group: clean(r[1]), platform: clean(r[2]), type: clean(r[3]), ratio: clean(r[4]), size: clean(r[5]) }; })
-    .filter(function (r) { return r.group && r.platform && r.type; });
+  return bk.getRange('A4:F100').getValues().map(function (r, i) { return { row: i + 4, group: clean(r[1]), platform: clean(r[2]), type: clean(r[3]), ratio: clean(r[4]), size: clean(r[5]) }; })
+    .filter(function (r) { return r.group && r.platform; });   // a row with a platform but NO Loại Artwork yet still counts as the platform (it just has no type)
 }
 function designUniq_(arr) {   // distinct, case-insensitive, first spelling wins, order kept
   const seen = {}, out = [];
@@ -812,8 +812,8 @@ function designUniq_(arr) {   // distinct, case-insensitive, first spelling wins
 function designTeamCombos_(cat, team) {   // rows of this team (Group), spelling of platform / type made one per case-insensitive name
   const rows = cat.filter(function (r) { return r.group.toLowerCase() === String(team).toLowerCase(); });
   const plat = {}, typ = {};
-  rows.forEach(function (r) { if (!plat[r.platform.toLowerCase()]) plat[r.platform.toLowerCase()] = r.platform; if (!typ[r.platform.toLowerCase() + '|' + r.type.toLowerCase()]) typ[r.platform.toLowerCase() + '|' + r.type.toLowerCase()] = r.type; });
-  return rows.map(function (r) { return { platform: plat[r.platform.toLowerCase()], type: typ[r.platform.toLowerCase() + '|' + r.type.toLowerCase()], ratio: r.ratio, size: r.size }; });
+  rows.forEach(function (r) { if (!plat[r.platform.toLowerCase()]) plat[r.platform.toLowerCase()] = r.platform; if (r.type && !typ[r.platform.toLowerCase() + '|' + r.type.toLowerCase()]) typ[r.platform.toLowerCase() + '|' + r.type.toLowerCase()] = r.type; });
+  return rows.map(function (r) { return { row: r.row, platform: plat[r.platform.toLowerCase()], type: r.type ? typ[r.platform.toLowerCase() + '|' + r.type.toLowerCase()] : '', ratio: r.ratio, size: r.size }; });
 }
 function designMeta_(d) {
   const ss = designSs_(), bk = ss.getSheetByName('BACKLOG');
@@ -849,7 +849,10 @@ function designAdd_(d) {
   const onPlat = combos.filter(function (x) { return lc(x.platform) === lc(platform); });
   if (!onPlat.length) return { ok: false, error: 'Platform "' + platform + '" is not in BACKLOG!A4:F100 for group ' + d.team + '.' };
   const onType = onPlat.filter(function (x) { return lc(x.type) === lc(designType); });
-  if (!onType.length) return { ok: false, error: 'Design type "' + designType + '" is not listed for ' + platform + ' in BACKLOG!A4:F100 (group ' + d.team + ').' };
+  if (!onType.length) {
+    const have = designUniq_(onPlat.map(function (x) { return x.type; }));
+    return { ok: false, error: have.length ? 'Design type "' + designType + '" is not listed for ' + platform + ' in BACKLOG!A4:F100 (group ' + d.team + '). Listed: ' + have.join(', ') + '.' : 'Platform "' + platform + '" is in BACKLOG!A4:F100 (row ' + onPlat[0].row + ') but its "Loại Artwork" cell is empty: fill it in (e.g. Other).' };
+  }
   platform = onType[0].platform; designType = onType[0].type;
   if (ratio) {
     const onRatio = onType.filter(function (x) { return x.ratio && lc(x.ratio) === lc(ratio); });

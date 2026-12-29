@@ -45,7 +45,10 @@ export async function POST(request) {
     const onPlat = L.combos.filter((x) => lc(x.platform) === lc(platform));
     if (!onPlat.length) return await skip(`Platform "${platform}" kh\xF4ng c\xF3 trong BACKLOG A4:F100 c\u1EE7a nh\xF3m ${who.team}.`);
     const onType = onPlat.filter((x) => lc(x.type) === lc(designType));
-    if (!onType.length) return await skip(`Design type "${designType}" kh\xF4ng c\xF3 trong BACKLOG A4:F100 cho ${platform} (nh\xF3m ${who.team}). C\xF3: ${[...new Set(onPlat.map((x) => x.type))].join(", ")}.`);
+    if (!onType.length) {
+      const have = [...new Set(onPlat.map((x) => x.type).filter(Boolean))];
+      return await skip(have.length ? `Design type "${designType}" kh\xF4ng c\xF3 trong BACKLOG A4:F100 cho ${platform} (nh\xF3m ${who.team}). C\xF3: ${have.join(", ")}.` : `Platform "${platform}" c\xF3 trong BACKLOG (h\xE0ng ${onPlat[0].row}) nh\u01B0ng \xF4 "Lo\u1EA1i Artwork" \u0111ang tr\u1ED1ng. \u0110i\u1EC1n lo\u1EA1i (v\xED d\u1EE5 Other) r\u1ED3i b\u1EA5m Th\u1EED l\u1EA1i.`);
+    }
     platform = onType[0].platform;
     designType = onType[0].type;
     const want = [m && m[1].trim(), String(d.size || "").trim()].filter(Boolean).map(lc);
