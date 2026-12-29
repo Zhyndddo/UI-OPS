@@ -484,3 +484,8 @@ input[type="checkbox"][data-switch]:checked::after { transform: translateX(18px)
   --text-muted: #f0cfae; --text-faint: #c79f7e;
   --accent: #ffc83d; --accent-soft: #ff6b5b; --accent-on: #2a0a0c; --title-hl: #ffd75e;
 }
+
+/* Round 902 — Tết photo branches (lib/TetBranch.js): the wood layer sits at z-index -1, which only shows if body paints no background of its own (html already paints the same colour);
+   the blossom layer is z-index 40 and sits ABOVE page text, so buttons / fields are lifted above it. :where() = zero specificity, so any button that sets its own position / z-index keeps it. */
+html[data-tetbranch="1"] body { background: transparent; }
+html[data-tetbranch="1"] :where(button, input, select, textarea, summary, [role="button"]) { position: relative; z-index: 41; }
