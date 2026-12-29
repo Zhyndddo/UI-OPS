@@ -1,167 +1,252 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { whoosh } from "./tetSound";
-import S from "./TetLab.module.css";
-export const NOTES = {
-  dao: "Mi\u1EC1n B\u1EAFc th\xEC c\xF3 hoa \u0111\xE0o, g\u1EB7p nhau ph\u1EA3i c\xF3 l\u1EDDi ch\xE0o \u0111\u1EA7u ti\xEAn",
-  mai: "Mi\u1EC1n Nam th\xEC c\xF3 hoa mai, g\u1EB7p nhau ph\u1EA3i c\xF3 m\u1ED9t hai l\u1EDDi ch\xE0o"
-};
-const PAL = {
-  mai: { petal: "#ffd23f", edge: "#e0a800", core: "#d9480f", bud: "#f2b705", name: "mai" },
-  dao: { petal: "#ff9db8", edge: "#e0527d", core: "#c2255c", bud: "#f07fa0", name: "\u0111\xE0o" }
-};
-const SHAPES = ["bloom", "bud", "half", "double", "bud", "bloom", "half", "bud", "double", "bud"];
-export function useGeo(desktop) {
-  const [g, setG] = useState(null);
-  useEffect(() => {
-    const calc = () => {
-      const cs = getComputedStyle(document.documentElement);
-      const tb = parseFloat(cs.getPropertyValue("--topbar-height")) || 52, bb = parseFloat(cs.getPropertyValue("--bottombar-height")) || 46;
-      const w = window.innerWidth, h = window.innerHeight;
-      setG({ w, h, tb, bb, x0: desktop ? 262 : 14, xt: w - (desktop ? 16 : 9), base: tb + 16 });
-    };
-    calc();
-    window.addEventListener("resize", calc);
-    return () => window.removeEventListener("resize", calc);
-  }, [desktop]);
-  return g;
-}
-function Flower({ type, x, y, pal, onClick, delay, title, big }) {
-  const k = big ? 1.5 : 1.25;
-  const petals = (rots, rx, ry, dy, fill) => rots.map((r) => /* @__PURE__ */ React.createElement("ellipse", { key: r, className: S.petal, cx: "0", cy: dy, rx, ry, fill, stroke: pal.edge, strokeWidth: "0.5", transform: `rotate(${r})` }));
-  return /* @__PURE__ */ React.createElement("g", { transform: `translate(${x} ${y}) scale(${k})`, onClick, style: { cursor: "pointer" } }, /* @__PURE__ */ React.createElement("title", null, title), /* @__PURE__ */ React.createElement("g", { className: S.flower, style: { animationDelay: `${delay}s` } }, type === "bud" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { className: S.petal, d: "M0 -1 C-4 -6 -3 -12 0 -15 C3 -12 4 -6 0 -1Z", fill: pal.bud, stroke: pal.edge, strokeWidth: "0.5" }), /* @__PURE__ */ React.createElement("path", { d: "M-3 -1 C-3 3 3 3 3 -1 C1 0 -1 0 -3 -1Z", fill: "#5b8a3c" })) : /* @__PURE__ */ React.createElement(React.Fragment, null, type === "half" ? petals([-50, 0, 50], 3.1, 4.4, -4.2, pal.petal) : petals([0, 72, 144, 216, 288], 3.4, 4.6, -4.4, pal.petal), type === "double" && petals([36, 108, 180, 252, 324], 2.1, 3, -2.6, pal.petal), /* @__PURE__ */ React.createElement("circle", { cx: "0", cy: "0", r: "1.6", fill: pal.core }), type !== "half" && [0, 72, 144, 216, 288].map((r) => /* @__PURE__ */ React.createElement("line", { key: r, x1: "0", y1: "0", x2: "0", y2: "-3", stroke: pal.core, strokeWidth: "0.35", transform: `rotate(${r + 36})` })))), /* @__PURE__ */ React.createElement("circle", { r: "9", fill: "transparent" }));
-}
-function Envelope({ x, y, unread, onClick, sway, title }) {
-  return /* @__PURE__ */ React.createElement("g", { transform: `translate(${x} ${y})`, onClick, style: { cursor: "pointer" }, className: unread ? S.unread : void 0 }, /* @__PURE__ */ React.createElement("title", null, title), /* @__PURE__ */ React.createElement("line", { x1: "0", y1: "-14", x2: "0", y2: "0", stroke: "#8a5a2b", strokeWidth: "1" }), /* @__PURE__ */ React.createElement("g", { className: sway ? S.sway : void 0 }, /* @__PURE__ */ React.createElement("rect", { x: "-13", y: "0", width: "26", height: "17", rx: "2", fill: "#fff4d6", stroke: "#d9a300", strokeWidth: "1" }), /* @__PURE__ */ React.createElement("path", { d: "M-13 0 L0 10 L13 0", fill: "none", stroke: "#d9a300", strokeWidth: "1" }), /* @__PURE__ */ React.createElement("circle", { cx: "0", cy: "10", r: "3.4", fill: "#d62828" })), /* @__PURE__ */ React.createElement("rect", { x: "-14", y: "-2", width: "28", height: "22", fill: "transparent" }));
-}
-function Wind({ color, w, h, anchor, onDone }) {
-  const [ph, setPh] = useState(0);
-  const done = useRef(onDone);
-  done.current = onDone;
-  useEffect(() => {
-    whoosh(0.28);
-    const t1 = setTimeout(() => setPh(1), 60), t2 = setTimeout(() => setPh(2), 3e3), t3 = setTimeout(() => done.current(), 4900);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-    };
-  }, []);
-  const pos = ph === 0 ? { left: w * 0.34, top: -70, transform: "rotate(-12deg) scale(1)", transition: "none" } : ph === 1 ? { left: w * 0.6, top: h * 0.46, transform: "rotate(24deg) scale(1.1)", transition: "left 2.9s ease-in-out, top 2.9s cubic-bezier(.3,.1,.5,1), transform 2.9s ease-in-out" } : { left: anchor.x - 13, top: anchor.y, transform: "rotate(0deg) scale(0.9)", transition: "left 1.8s ease-in-out, top 1.8s ease-in-out, transform 1.8s ease-in-out" };
-  return /* @__PURE__ */ React.createElement("div", { className: S.windLayer, "aria-hidden": "true" }, Array.from({ length: 8 }, (_, i) => /* @__PURE__ */ React.createElement("span", { key: `l${i}`, className: S.windLine, style: { top: `${8 + i * 11 % 82}vh`, width: `${34 + i * 9 % 30}vw`, animationDelay: `${i * 0.22}s` } })), Array.from({ length: 38 }, (_, i) => /* @__PURE__ */ React.createElement("span", { key: `p${i}`, className: `${S.windPetal} ${color === "dao" ? S.pinkP : S.yellowP}`, style: { top: `${4 + i * 17 % 88}vh`, width: 14 + i * 5 % 14, height: 14 + i * 5 % 14, animationDelay: `${0.1 + i % 12 * 0.25}s`, animationDuration: `${3.2 + i * 3 % 14 / 10}s`, "--dy": `${(i % 7 - 3) * 9}vh`, "--rot": `${(i % 2 ? 1 : -1) * (360 + i * 11)}deg` } })), /* @__PURE__ */ React.createElement("svg", { className: S.letter, style: pos, width: "28", height: "20", viewBox: "-14 0 28 20" }, /* @__PURE__ */ React.createElement("rect", { x: "-13", y: "1", width: "26", height: "17", rx: "2", fill: "#fff4d6", stroke: "#d9a300" }), /* @__PURE__ */ React.createElement("path", { d: "M-13 1 L0 11 L13 1", fill: "none", stroke: "#d9a300" }), /* @__PURE__ */ React.createElement("circle", { cx: "0", cy: "11", r: "3.4", fill: "#d62828" })));
-}
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = a + 1831565813 >>> 0;
-    let t = a;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+import "../../lib/DemoFetch";
+import TrackingPanel from "../../lib/TrackingPanel";
+import DemoBanner from "../../lib/DemoBanner";
+import { useEffect, useRef, useState } from "react";
+import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
+import { getLastSent } from "../../lib/AfterSendActions";
+import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
+import { getRememberedCarry, rememberCarry, forgetCarry, carryValid, setCarry, EMAIL_RE, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
+import { AiWarningDialog } from "../../lib/ReleaseIntroStep";
+import { L } from "../../lib/i18n";
+import { useLang, LangSwitch } from "../../lib/useLang";
+const OR_DK = "#B34508";
+const CARDS = [
+  [
+    "music",
+    "G\u1EEDi nh\u1EA1c",
+    "S\u1EA3n ph\u1EA9m m\u1EDBi, b\u1EA3n ph\xE1i sinh, chuy\u1EC3n net v\xE0 kho nh\u1EA1c.",
+    "/newuploaddemo?loai=moi",
+    "Ch\u1ECDn khi b\u1EA1n mu\u1ED1n g\u1EEDi b\xE0i cho VIEENT: s\u1EA3n ph\u1EA9m m\u1EDBi ch\u01B0a ph\xE1t h\xE0nh, b\u1EA3n ph\xE1i sinh (lofi, remix\u2026) c\u1EE7a b\xE0i \u0111\xE3 ph\xE1t h\xE0nh, ho\u1EB7c chuy\u1EC3n net / \u0111\u01B0a nhi\u1EC1u b\xE0i v\xE0o kho nh\u1EA1c. B\u1EA1n ch\u1ECDn \u0111\xFAng lo\u1EA1i \u1EDF thanh ph\xEDa tr\xEAn c\u1EE7a trang k\u1EBF ti\u1EBFp."
+  ],
+  [
+    "request",
+    "G\u1EEDi y\xEAu c\u1EA7u",
+    "Claim TikTok, report conflict, profile ngh\u1EC7 s\u0129.",
+    "/newrequestdemo?kinds=manual_claim,report_conflict,artist_profile",
+    "Ch\u1ECDn khi b\u1EA1n c\u1EA7n VIEENT x\u1EED l\xFD gi\xFAp: claim tay video TikTok, b\xE1o b\xE0i b\u1ECB \u0111\u0103ng tr\xE1i ph\xE9p / xung \u0111\u1ED9t b\u1EA3n quy\u1EC1n, ho\u1EB7c t\u1EA1o / verify / chuy\u1EC3n profile ngh\u1EC7 s\u0129. B\u1EA1n ch\u1ECDn \u0111\xFAng lo\u1EA1i \u1EDF thanh ph\xEDa tr\xEAn c\u1EE7a trang k\u1EBF ti\u1EBFp."
+  ],
+  [
+    "vsounder",
+    "Booking VSounder",
+    "G\u1EEDi y\xEAu c\u1EA7u booking cho VSounder.",
+    "/newrequestdemo?kind=booking_vsounder",
+    "Ch\u1ECDn khi b\u1EA1n mu\u1ED1n \u0111\u1EB7t l\u1ECBch / g\u1EEDi y\xEAu c\u1EA7u booking cho VSounder (s\u1EF1 ki\u1EC7n, ch\u01B0\u01A1ng tr\xECnh, l\u1ECBch di\u1EC5n). Ghi r\xF5 ngh\u1EC7 s\u0129, ng\xE0y d\u1EF1 ki\u1EBFn v\xE0 m\xF4 t\u1EA3."
+  ]
+];
+const PATTERN_NAMES = ["S\u1EA3n ph\u1EA9m m\u1EDBi", "B\u1EA3n ph\xE1i sinh", "Chuy\u1EC3n net v\xE0 kho nh\u1EA1c", "Claim TikTok", "Report conflict", "Profile ngh\u1EC7 s\u0129", "Booking VSounder"];
+function Tip({ text }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
+  const btnRef = useRef(null);
+  const place = () => {
+    const r = btnRef.current && btnRef.current.getBoundingClientRect();
+    if (!r) return;
+    const w = Math.min(280, window.innerWidth * 0.72);
+    const left = Math.max(8, Math.min(r.right - w + 6, window.innerWidth - w - 8));
+    const below = r.bottom + 8;
+    const top = below + 170 > window.innerHeight ? Math.max(8, r.top - 8) : below;
+    setPos({ left, top, w, up: below + 170 > window.innerHeight });
   };
-}
-function buildTree(w, h, tb, xt, desktop) {
-  const r = rng(20270206), limbs = [], paths = [], dots = [], flowers = [], bark = [];
-  const xr = xt + 12, topY = tb + 6, K = desktop ? 1 : 0.42;
-  const trunkW = (y) => (desktop ? 24 : 12) + (desktop ? 62 : 24) * Math.exp(-(h - y) / (h * 0.1));
-  const left = [], right = [];
-  for (let y = h + 4; y >= topY; y -= 18) {
-    const wob = Math.sin(y * 0.05) * 2.5;
-    left.push(`${(xr - trunkW(y) + wob).toFixed(1)} ${y.toFixed(1)}`);
-  }
-  right.push(`${xr} ${topY}`, `${xr} ${h + 4}`);
-  const trunk = `M${left.join(" L")} L${right.join(" L")}Z`;
-  for (let k = 0; k < (desktop ? 26 : 9); k++) {
-    const y0 = topY + r() * (h - topY - 60), x0 = xr - 8 - r() * (trunkW(y0) - 12);
-    bark.push(`M${x0.toFixed(1)} ${y0.toFixed(1)} l${(r() * 3 - 1.5).toFixed(1)} ${(14 + r() * 40).toFixed(1)}`);
-  }
-  const clampY = (y) => Math.max(topY + 2, y);
-  const seg = (x, y, ang, len, wd, depth, ctx) => {
-    const bend = (r() - 0.5) * 0.4, ex = x + Math.cos(ang) * len, ey = clampY(y + Math.sin(ang) * len);
-    const cx = x + Math.cos(ang + bend) * len * 0.55, cy = clampY(y + Math.sin(ang + bend) * len * 0.55);
-    paths.push({ d: `M${x.toFixed(1)} ${y.toFixed(1)} Q${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`, w: Math.max(1, wd) });
-    for (let k = 0, n = Math.floor(len / 7); k < n && ctx.d < ctx.dCap; k++, ctx.d++) {
-      const t = 0.2 + k / Math.max(1, n) * 0.8, px = (1 - t) * (1 - t) * x + 2 * t * (1 - t) * cx + t * t * ex, py = (1 - t) * (1 - t) * y + 2 * t * (1 - t) * cy + t * t * ey;
-      dots.push({ x: px + (r() - 0.5) * 10, y: clampY(py + (r() - 0.5) * 10), r: 2 + r() * 3.4 });
-    }
-    if (depth >= 2 && ctx.f < ctx.fCap && r() < 0.7) {
-      flowers.push({ x: ex, y: ey, i: flowers.length, big: r() < 0.3 });
-      ctx.f++;
-    }
-    if (depth < 4 && len > 16) for (let k = 0; k < 2; k++) {
-      if (k && depth >= 3 && r() < 0.4) continue;
-      seg(x + (ex - x) * (k ? 1 : 0.6), y + (ey - y) * (k ? 1 : 0.6), ang + (k ? 1 : -1) * (0.35 + r() * 0.3) - 0.05, len * (0.6 + r() * 0.12), wd * 0.62, depth + 1, ctx);
-    }
+  const show = () => {
+    place();
+    setOpen(true);
   };
-  const limb = (x, y, ang, len, w0, w1, bend, nTw, twLen, twUp) => {
-    const ex = x + Math.cos(ang) * len, ey = clampY(y + Math.sin(ang) * len), cx = x + Math.cos(ang + bend) * len * 0.5, cy = clampY(y + Math.sin(ang + bend) * len * 0.5), N = 14, pts = [];
-    for (let k = 0; k <= N; k++) {
-      const t = k / N;
-      pts.push([(1 - t) * (1 - t) * x + 2 * t * (1 - t) * cx + t * t * ex, (1 - t) * (1 - t) * y + 2 * t * (1 - t) * cy + t * t * ey]);
-    }
-    for (let k = 0; k < N; k++) limbs.push({ d: `M${pts[k][0].toFixed(1)} ${pts[k][1].toFixed(1)} L${pts[k + 1][0].toFixed(1)} ${pts[k + 1][1].toFixed(1)}`, w: w0 + (w1 - w0) * (k / N) });
-    for (let k = 0; k < nTw; k++) {
-      const t = 0.12 + 0.86 * (k + r() * 0.6) / nTw, at = Math.min(N - 1, Math.floor(t * N)), a = pts[at], b = pts[at + 1], dir = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const up = r() < twUp ? -1 : 1, spread = (0.55 + r() * 0.7) * up;
-      seg(a[0], a[1], dir + spread * (Math.cos(dir) < 0 ? -1 : 1) * -1, twLen * (1 - 0.45 * t) * (0.7 + r() * 0.6), 3.2 * (1 - 0.5 * t), 1, { d: 0, f: 0, dCap: desktop ? 15 : 8, fCap: desktop ? 2 : 1 });
-    }
-  };
-  const L = desktop ? Math.min(w * 0.5, 640) : Math.min(w * 0.55, 200);
-  limb(xr - trunkW(topY + 70 * K) * 0.55, topY + 80 * K, Math.PI + 0.1, L, desktop ? 20 : 8, 2.6, -0.18, desktop ? 15 : 5, 120 * (desktop ? 1 : 0.5), 0.7);
-  limb(xr - 16, topY + 150 * K, Math.PI + 0.55, L * 0.5, desktop ? 13 : 6, 2.2, 0.2, desktop ? 8 : 3, 100 * (desktop ? 1 : 0.5), 0.8);
-  limb(xr - 14, topY + 40 * K, Math.PI + 0.25, L * 0.36, desktop ? 9 : 4.5, 2, 0.1, desktop ? 6 : 2, 80 * (desktop ? 1 : 0.5), 0.8);
-  limb(xr - trunkW(h * 0.5) * 0.7, h * 0.46, Math.PI - 0.35, L * 0.42, desktop ? 12 : 5.5, 2.2, 0.25, desktop ? 8 : 3, 90 * (desktop ? 1 : 0.5), 0.75);
-  limb(xr - trunkW(h * 0.72) * 0.8, h * 0.68, Math.PI - 0.15, L * 0.3, desktop ? 10 : 4.5, 2.2, 0.2, desktop ? 6 : 2, 80 * (desktop ? 1 : 0.5), 0.7);
-  return { trunk, bark, limbs, paths, dots, flowers };
-}
-function Tree({ w, h, tb, xt, desktop, pal, hit }) {
-  const t = useMemo(() => buildTree(w, h, tb, xt, desktop), [w, h, tb, xt, desktop]);
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("g", { fill: "none", strokeLinecap: "round", strokeLinejoin: "round", style: { cursor: "pointer" }, onClick: hit }, /* @__PURE__ */ React.createElement("path", { d: t.trunk, fill: "#3c2210", stroke: "#241208", strokeWidth: "1.5", style: { pointerEvents: "all" } }), t.bark.map((d, i) => /* @__PURE__ */ React.createElement("path", { key: `b${i}`, d, stroke: "#6b4a2b", strokeWidth: "1.6", style: { pointerEvents: "none" } })), t.limbs.map((q, i) => /* @__PURE__ */ React.createElement("path", { key: `m${i}`, d: q.d, stroke: "#5a3a24", strokeWidth: q.w, style: { pointerEvents: "stroke" } })), t.paths.map((q, i) => /* @__PURE__ */ React.createElement("path", { key: i, d: q.d, stroke: "#7a5233", strokeWidth: q.w, style: { pointerEvents: "stroke" } }))), t.dots.map((d, i) => /* @__PURE__ */ React.createElement("circle", { key: i, cx: d.x, cy: d.y, r: d.r, fill: pal.petal, stroke: pal.edge, strokeWidth: "0.4", onClick: hit, style: { cursor: "pointer", transition: "fill 0.5s" } })), t.flowers.map((f) => /* @__PURE__ */ React.createElement(Flower, { key: `f${f.i}`, type: SHAPES[(f.i * 3 + 1) % SHAPES.length], x: f.x, y: f.y, pal, onClick: hit, delay: f.i * 0.37 % 3, title: `Hoa ${pal.name} \u2014 b\u1EA5m \u0111\u1EC3 \u0111\u1ED5i m\xE0u`, big: f.big })));
-}
-export default function TetBranch({ desktop, color, pin, unlocked, letters, onToggle, onPin, onOpenLetter, wind, onWindDone }) {
-  const g = useGeo(desktop);
-  useEffect(() => {
-    document.documentElement.style.setProperty("--tet-bar", PAL[color].petal);
-    return () => document.documentElement.style.removeProperty("--tet-bar");
-  }, [color]);
-  useEffect(() => {
-    document.documentElement.setAttribute("data-tetbranch", "1");
-    return () => document.documentElement.removeAttribute("data-tetbranch");
-  }, []);
-  if (!g) return null;
-  const { w, h, tb, x0, xt, base } = g;
-  const pal = PAL[color];
-  const ay = (x, s) => base + s * 4.5 * Math.sin(x * 0.075);
-  const strand = (s) => {
-    let d = "";
-    for (let x = xt - 6; x >= x0; x -= 6) d += `${d ? "L" : "M"}${x} ${ay(x, s).toFixed(1)}`;
-    return d;
-  };
-  const hit = (e) => {
+  const flip = (e) => {
+    e.preventDefault();
     e.stopPropagation();
-    onToggle();
+    if (open) setOpen(false);
+    else show();
   };
-  const slots = [];
-  {
-    let x = xt - 78, i = 0;
-    while (x > x0 + 24) {
-      slots.push({ x, i });
-      x -= 74 + i * 17 % 26;
-      i += 1;
+  return /* @__PURE__ */ React.createElement("span", { style: { position: "relative", display: "inline-block" }, onMouseEnter: show, onMouseLeave: () => setOpen(false) }, /* @__PURE__ */ React.createElement(
+    "span",
+    {
+      ref: btnRef,
+      role: "button",
+      tabIndex: 0,
+      "aria-label": L("Gi\u1EA3i th\xEDch"),
+      "aria-expanded": open,
+      onClick: flip,
+      onKeyDown: (e) => {
+        if (e.key === "Enter" || e.key === " ") flip(e);
+        else if (e.key === "Escape") setOpen(false);
+      },
+      onBlur: () => setOpen(false),
+      style: { display: "inline-flex", width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 14, cursor: "help", color: OR, border: `1.5px solid ${OR}`, background: "#fff", userSelect: "none" }
+    },
+    "?"
+  ), open && pos && /* @__PURE__ */ React.createElement("span", { role: "tooltip", style: { position: "fixed", zIndex: 80, left: pos.left, top: pos.top, transform: pos.up ? "translateY(-100%)" : "none", width: pos.w, background: "#222", color: "#fff", padding: "10px 12px", borderRadius: 10, fontSize: 13, lineHeight: 1.45, fontWeight: 500, boxShadow: "0 8px 24px rgba(0,0,0,.25)" } }, L(text)));
+}
+function problemOf(c) {
+  if (!String(c.label).trim()) return L("Vui l\xF2ng nh\u1EADp Label (ho\u1EB7c ghi t\xEAn ngh\u1EC7 s\u0129 n\u1EBFu kh\xF4ng c\xF3 h\xE3ng).");
+  if (String(c.sender_name).trim().length < 2) return L("Vui l\xF2ng nh\u1EADp t\xEAn ng\u01B0\u1EDDi g\u1EEDi.");
+  if (!String(c.sender_role).trim()) return L("Vui l\xF2ng ch\u1ECDn vai tr\xF2 c\u1EE7a b\u1EA1n (Label owner, Label team ho\u1EB7c ghi r\xF5 vai tr\xF2 kh\xE1c).");
+  if (!EMAIL_RE.test(String(c.contact_email).trim())) return L("Vui l\xF2ng nh\u1EADp email li\xEAn h\u1EC7 h\u1EE3p l\u1EC7.");
+  return "";
+}
+const CHIPS = {
+  music: [["S\u1EA3n ph\u1EA9m m\u1EDBi", "/newuploaddemo?loai=moi"], ["B\u1EA3n ph\xE1i sinh", "/newuploaddemo?loai=phai_sinh"], ["Chuy\u1EC3n net / Kho nh\u1EA1c", "/newuploaddemo?loai=batch"]],
+  request: [["Claim TikTok", "/newrequestdemo?kind=manual_claim"], ["Report conflict", "/newrequestdemo?kind=report_conflict"], ["Profile ngh\u1EC7 s\u0129", "/newrequestdemo?kind=artist_profile"]]
+};
+export default function ArtistsPageZeroDemo() {
+  useLang(true);
+  const [editing, setEditing] = useState(true);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [lk, setLk] = useState("");
+  const touched = useRef({});
+  const looked = useRef("");
+  const senderRef = useRef(null);
+  const [trackRun, setTrackRun] = useState(0);
+  const [showCode, setShowCode] = useState(false);
+  const [rcode, setRcode] = useState("");
+  const [remail, setRemail] = useState("");
+  const [cerr, setCerr] = useState("");
+  const [cinfo, setCinfo] = useState("");
+  const [cbusy, setCbusy] = useState(false);
+  const [c, setC] = useState({ label: "", sender_name: "", sender_role: "", contact_email: "" });
+  const [matched, setMatched] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    const saved = getRememberedCarry();
+    if (saved) {
+      setC((o) => ({ ...o, ...saved }));
+      looked.current = String(saved.contact_email || "").trim().toLowerCase();
+      setEditing(!carryValid(saved));
+    }
+  }, []);
+  const [lastCode, setLastCode] = useState("");
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get("code"), last = getLastSent();
+      if (last) setLastCode(last.code);
+      const use = String(q || last && last.code || "").toUpperCase();
+      if (use) setRcode(use);
+      if (q) setShowCode(true);
+    } catch (e) {
+    }
+  }, []);
+  const set = (k, v) => {
+    if (k !== "contact_email") touched.current[k] = true;
+    setC((o) => ({ ...o, [k]: v }));
+  };
+  useEffect(() => {
+    const em = String(c.contact_email || "").trim().toLowerCase();
+    if (!EMAIL_RE.test(em) || em === looked.current) return void 0;
+    const t = setTimeout(async () => {
+      looked.current = em;
+      touched.current = {};
+      setLk("busy");
+      try {
+        const r = await fetch("/api/sender-lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: em }) });
+        const j = await r.json().catch(() => ({}));
+        if (j && j.found) {
+          setC((o) => ({ ...o, label: j.label || o.label, sender_name: j.sender_name || o.sender_name, sender_role: j.sender_role || o.sender_role }));
+          setLk("found");
+          setEditing(true);
+        } else setLk("none");
+      } catch {
+        setLk("");
+      }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [c.contact_email]);
+  useEffect(() => {
+    if (!problemOf(c)) rememberCarry(c);
+  }, [c]);
+  const problem = () => problemOf(c);
+  const forget = () => {
+    forgetCarry();
+    looked.current = "";
+    touched.current = {};
+    setLk("");
+    setC({ label: "", sender_name: "", sender_role: "", contact_email: "" });
+    setMatched(false);
+    setEditing(true);
+  };
+  async function openByCode() {
+    setCerr("");
+    setCinfo("");
+    setCbusy(true);
+    const code = rcode.trim().toUpperCase(), email = String(c.contact_email || "").trim();
+    const mix = (k, old) => String(c[k] || "").trim() ? String(c[k]).trim() : String(old || "");
+    try {
+      const post = async (url) => {
+        const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "load", code, email }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || `L\u1ED7i ${r.status}`);
+        return j;
+      };
+      if (/^RD-/.test(code)) {
+        setCinfo(L("RD-\u2026 l\xE0 m\xE3 tham chi\u1EBFu c\u1EE7a b\u1EA3n khai b\xE1o b\u1EA3n quy\u1EC1n. Khai b\xE1o \u0111\xE3 g\u1EEDi kh\xF4ng s\u1EEDa tr\u1EF1c ti\u1EBFp \u0111\u01B0\u1EE3c: m\u1EDF trang khai b\xE1o, nh\u1EADp l\u1EA1i t\xEAn b\xE0i, ch\u1ECDn xo\xE1 khai b\xE1o c\u0169 (c\xF3 x\xE1c nh\u1EADn qua email) r\u1ED3i g\u1EEDi b\u1EA3n m\u1EDBi. C\u1EA7n h\u1ED7 tr\u1EE3 th\xEC tr\u1EA3 l\u1EDDi email c\u1EE7a VIEENT k\xE8m m\xE3 n\xE0y."));
+        return;
+      }
+      if (/^RQ-/.test(code)) {
+        const j = await post("/api/request-form/edit");
+        if (!j.found) throw new Error(L("Kh\xF4ng t\xECm th\u1EA5y y\xEAu c\u1EA7u kh\u1EDBp m\xE3 v\xE0 email n\xE0y. H\xE3y ki\u1EC3m tra l\u1EA1i m\xE3 trong email x\xE1c nh\u1EADn."));
+        if (j.locked) {
+          setCinfo(j.message);
+          return;
+        }
+        sessionStorage.setItem("rq_edit_demo", JSON.stringify({ code, email, form: { ...j.form, label: mix("label", j.form.label), sender_name: mix("sender_name", j.form.sender_name), sender_role: mix("sender_role", j.form.sender_role) } }));
+        setCarry({ label: mix("label", j.form.label), sender_name: mix("sender_name", j.form.sender_name), sender_role: mix("sender_role", j.form.sender_role), contact_email: j.form.contact_email || email });
+        window.location.href = `/newrequestdemo?kind=${encodeURIComponent(j.kind)}&edit=1`;
+        return;
+      }
+      if (/^PS-/.test(code)) {
+        const j = await post("/api/phai-sinh-form/edit");
+        if (!j.found) throw new Error(L("Kh\xF4ng t\xECm th\u1EA5y form kh\u1EDBp m\xE3 v\xE0 email n\xE0y. H\xE3y ki\u1EC3m tra l\u1EA1i m\xE3 trong email x\xE1c nh\u1EADn."));
+        if (j.locked) {
+          setCinfo(j.message);
+          return;
+        }
+        const nf = { ...j.form, label: mix("label", j.form.label), sender_name: mix("sender_name", j.form.sender_name), sender_role: mix("sender_role", j.form.sender_role) };
+        sessionStorage.setItem("ps_edit_demo", JSON.stringify({ code, email, form: nf }));
+        setCarry({ label: nf.label, sender_name: nf.sender_name, sender_role: nf.sender_role, contact_email: nf.contact_email || email });
+        window.location.href = "/newuploaddemo?loai=phai_sinh&edit=1";
+        return;
+      }
+      throw new Error(L("M\xE3 kh\xF4ng \u0111\xFAng d\u1EA1ng. M\xE3 b\u1EAFt \u0111\u1EA7u b\u1EB1ng RQ-, PS- ho\u1EB7c RD- (xem trong email x\xE1c nh\u1EADn)."));
+    } catch (e) {
+      setCerr(e.message);
+    } finally {
+      setCbusy(false);
     }
   }
-  const anchor = { x: xt - 70 - letters.length * 38, y: base + 14 };
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("svg", { className: S.branchSvg, width: w, height: h, viewBox: `0 0 ${w} ${h}`, "aria-label": "C\xE0nh mai \u0111\xE0o" }, /* @__PURE__ */ React.createElement(Tree, { w, h, tb, xt, desktop, pal, hit }), /* @__PURE__ */ React.createElement("g", { fill: "none", strokeLinecap: "round", style: { pointerEvents: "stroke", cursor: "pointer" }, onClick: hit }, /* @__PURE__ */ React.createElement("path", { d: strand(1), stroke: "#5a3418", strokeWidth: "4" }), /* @__PURE__ */ React.createElement("path", { d: strand(-1), stroke: "#8a5226", strokeWidth: "3.2" }), /* @__PURE__ */ React.createElement("path", { d: strand(1), stroke: "transparent", strokeWidth: "16" })), slots.map(({ x, i }) => {
-    const fy = ay(x, 1) + (i % 2 ? 22 : 14);
-    return /* @__PURE__ */ React.createElement("g", { key: i }, /* @__PURE__ */ React.createElement("path", { d: `M${x} ${ay(x, 1).toFixed(1)} Q${x + 4} ${(ay(x, 1) + fy) / 2} ${x} ${fy - 6}`, stroke: "#5a3418", strokeWidth: "1.3", fill: "none" }), /* @__PURE__ */ React.createElement(Flower, { type: SHAPES[i % SHAPES.length], x, y: fy, pal, onClick: hit, delay: i * 0.37 % 3, title: `Hoa ${pal.name} \u2014 b\u1EA5m \u0111\u1EC3 \u0111\u1ED5i m\xE0u`, big: i % 4 === 0 }));
-  }), ["mai", "dao"].map((c, k) => {
-    if (!unlocked[c]) return null;
-    const s = slots[1 + k * 2] || slots[0];
-    if (!s) return null;
-    const px = s.x + 4, py = ay(s.x, 1) + 52, on = pin === c;
-    return /* @__PURE__ */ React.createElement("g", { key: c, onClick: (e) => {
-      e.stopPropagation();
-      onPin(c);
-    }, style: { cursor: "pointer" } }, /* @__PURE__ */ React.createElement("title", null, on ? `\u0110ang ghim m\xE0u ${PAL[c].name} \u2014 b\u1EA5m \u0111\u1EC3 th\u1EA3` : `N\u1EE5 \u0111\u1EB7c bi\u1EC7t: ghim c\xE2y lu\xF4n n\u1EDF hoa ${PAL[c].name}`), /* @__PURE__ */ React.createElement("line", { x1: s.x, y1: ay(s.x, 1) + 26, x2: px, y2: py - 14, stroke: "#5a3418", strokeWidth: "1.1" }), /* @__PURE__ */ React.createElement("circle", { cx: px, cy: py - 6, r: on ? 13 : 11, fill: "none", stroke: "#ffc83d", strokeWidth: on ? 2.2 : 1.2, className: S.glow }), /* @__PURE__ */ React.createElement("path", { d: `M${px} ${py} C${px - 7} ${py - 8} ${px - 5} ${py - 18} ${px} ${py - 22} C${px + 5} ${py - 18} ${px + 7} ${py - 8} ${px} ${py}Z`, fill: PAL[c].bud, stroke: PAL[c].edge, strokeWidth: "0.8" }), on && /* @__PURE__ */ React.createElement("text", { x: px, y: py + 12, textAnchor: "middle", fontSize: "10" }, "\u{1F512}"));
-  }), letters.map((l, i) => /* @__PURE__ */ React.createElement(Envelope, { key: l.id, x: xt - 70 - i * 38, y: base + 14, unread: !l.read, sway: true, onClick: () => onOpenLetter(l.id), title: l.read ? "Th\u01B0 \u0111\xE3 \u0111\u1ECDc \u2014 b\u1EA5m \u0111\u1EC3 \u0111\u1ECDc l\u1EA1i" : "C\xF3 th\u01B0 m\u1EDBi! B\u1EA5m \u0111\u1EC3 \u0111\u1ECDc" }))), wind && desktop && /* @__PURE__ */ React.createElement(Wind, { key: wind.id, color: wind.color, w, h, anchor, onDone: () => onWindDone(wind.color) }));
+  function pick(e) {
+    const p = problem();
+    if (p) {
+      e.preventDefault();
+      setErr(p);
+      setEditing(true);
+      try {
+        senderRef.current && senderRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } catch {
+      }
+      return;
+    }
+    rememberCarry(c);
+  }
+  const wrap = { maxWidth: 760, margin: "0 auto", padding: "18px 14px 60px", fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif", color: "#222", position: "relative", zIndex: 1 };
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("style", null, LIGHT_PAGE_CSS, `@keyframes vfUp{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion: reduce){.vf-card{animation:none !important}}`), /* @__PURE__ */ React.createElement("div", { "aria-hidden": "true", style: { position: "fixed", inset: 0, zIndex: 0, pointerEvents: "none", opacity: 0.2, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { position: "absolute", left: "-30%", top: "-30%", width: "160%", height: "160%", transform: "rotate(-16deg)", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: 104, alignItems: "center", justifyItems: "center" } }, Array.from({ length: 330 }, (_, n) => (n + Math.floor(n / 9)) % 2 === 0 ? /* @__PURE__ */ React.createElement("img", { key: n, src: "/brand/vieent-badge-black.png", alt: "", style: { width: 150, height: "auto" } }) : /* @__PURE__ */ React.createElement("span", { key: n, style: { fontWeight: 800, fontSize: 17, color: OR_DK, whiteSpace: "normal", maxWidth: 150, textAlign: "center", lineHeight: 1.15 } }, L(PATTERN_NAMES[Math.floor(n / 2) % PATTERN_NAMES.length]))))), /* @__PURE__ */ React.createElement("div", { className: "rf-shell", style: wrap }, /* @__PURE__ */ React.createElement(DemoBanner, null), /* @__PURE__ */ React.createElement(LangSwitch, null), /* @__PURE__ */ React.createElement("b", { style: { letterSpacing: 1 } }, "VIEENT"), /* @__PURE__ */ React.createElement("h1", { style: { fontSize: 30, margin: "14px 0 4px", lineHeight: 1.15, color: OR } }, L("VIEENT for artists")), /* @__PURE__ */ React.createElement("p", { style: { color: "#555", marginTop: 0 } }, L("Cho ch\xFAng t\xF4i bi\u1EBFt b\u1EA1n l\xE0 ai, r\u1ED3i ch\u1ECDn vi\u1EC7c b\u1EA1n c\u1EA7n l\xE0m. B\u1EA1n ch\u1EC9 c\u1EA7n \u0111i\u1EC1n ph\u1EA7n n\xE0y m\u1ED9t l\u1EA7n.")), /* @__PURE__ */ React.createElement("div", { style: { ...card, padding: "12px 16px", borderColor: showCode ? OR : void 0 } }, /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      type: "button",
+      onClick: () => {
+        setShowCode((v) => !v);
+        setCerr("");
+        setCinfo("");
+      },
+      "aria-expanded": showCode,
+      style: { width: "100%", display: "flex", alignItems: "center", gap: 10, border: "none", background: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }
+    },
+    /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("span", { style: { display: "block", fontSize: 17, fontWeight: 800, color: "#222" } }, L("T\xF4i c\xF3 m\xE3")), /* @__PURE__ */ React.createElement("span", { style: { display: "block", fontSize: 13, color: "#555", marginTop: 2 } }, L("\u0110\xE3 g\u1EEDi tr\u01B0\u1EDBc \u0111\xF3? Nh\u1EADp m\xE3 trong email x\xE1c nh\u1EADn \u0111\u1EC3 s\u1EEDa ho\u1EB7c b\u1ED5 sung."))),
+    /* @__PURE__ */ React.createElement("span", { "aria-hidden": "true", style: { fontSize: 18, color: OR, fontWeight: 800 } }, showCode ? "\u25B2" : "\u25BC")
+  ), showCode && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement(Field, { label: L("M\xE3 *") }, /* @__PURE__ */ React.createElement("input", { style: inp, value: rcode, maxLength: 14, placeholder: "RQ-XXXXXXXX / PS-XXXXXXXX", onChange: (e) => setRcode(e.target.value.toUpperCase()), autoFocus: true })), lastCode && rcode === lastCode && /* @__PURE__ */ React.createElement("p", { style: { ...hintS, color: "#9a3412" } }, L("\u24D8 \u0110ang d\xF9ng m\xE3 phi\u1EBFu b\u1EA1n g\u1EEDi g\u1EA7n nh\u1EA5t ({0}). Mu\u1ED1n s\u1EEDa phi\u1EBFu kh\xE1c, \u0111\u1ED5i m\xE3 trong \xF4 tr\xEAn.", lastCode)), /* @__PURE__ */ React.createElement("p", { style: hintS }, L("M\xE3 \u0111\u01B0\u1EE3c ki\u1EC3m tra v\u1EDBi Email li\xEAn h\u1EC7 \u1EDF ph\u1EA7n Ng\u01B0\u1EDDi g\u1EEDi b\xEAn d\u01B0\u1EDBi (\u0111i\u1EC1n email b\u1EA1n \u0111\xE3 d\xF9ng khi g\u1EEDi). Label / Ng\u01B0\u1EDDi g\u1EEDi b\u1EA1n \u0111i\u1EC1n s\u1EBD \u0111\u01B0\u1EE3c d\xF9ng thay cho th\xF4ng tin c\u0169; \xF4 n\xE0o \u0111\u1EC3 tr\u1ED1ng s\u1EBD l\u1EA5y t\u1EEB y\xEAu c\u1EA7u \u0111\xE3 g\u1EEDi.")), /* @__PURE__ */ React.createElement("button", { type: "button", disabled: cbusy || !rcode || !c.contact_email, onClick: openByCode, style: { marginTop: 6, width: "100%", padding: "14px", background: OR, color: "#fff", border: "none", borderRadius: 12, fontSize: 17, fontWeight: 800, cursor: cbusy || !rcode || !c.contact_email ? "not-allowed" : "pointer", opacity: cbusy || !rcode || !c.contact_email ? 0.6 : 1 } }, cbusy ? L("\u0110ang m\u1EDF\u2026") : L("M\u1EDF \u0111\u1EC3 s\u1EEDa")), /* @__PURE__ */ React.createElement("button", { type: "button", disabled: !/^(RQ|PS|RD)-[0-9A-F]{8}$/.test(rcode.trim()) || !c.contact_email, onClick: () => {
+    setCerr("");
+    setCinfo("");
+    setTrackRun((n) => n + 1);
+  }, style: { marginTop: 8, width: "100%", padding: "12px", background: "#fff", color: OR, border: `2px solid ${OR}`, borderRadius: 12, fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", opacity: /^(RQ|PS|RD)-[0-9A-F]{8}$/.test(rcode.trim()) && c.contact_email ? 1 : 0.6 } }, L("Ch\u1EC9 xem t\xECnh tr\u1EA1ng phi\u1EBFu n\xE0y")), /* @__PURE__ */ React.createElement(TrackingPanel, { code: rcode.trim(), email: String(c.contact_email || "").trim(), runKey: trackRun }), cerr && /* @__PURE__ */ React.createElement("div", { role: "alert", style: { background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0", fontWeight: 600 } }, cerr), cinfo && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#fff6e5", border: "1px solid #f0cf94", color: "#7a4a00", borderRadius: 12, padding: "12px 14px", margin: "12px 0 0" } }, cinfo), /* @__PURE__ */ React.createElement("p", { style: hintS }, /* @__PURE__ */ React.createElement("a", { href: "/tracuudemo", style: { color: OR, fontWeight: 800 } }, L("M\u1EDF trang tra c\u1EE9u ri\xEAng (ho\u1EB7c qu\xE9t QR) \u2192"))))), /* @__PURE__ */ React.createElement("div", { ref: senderRef, style: { ...card, padding: "14px 16px", borderColor: err ? "#e5484d" : void 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: editing ? 8 : 0 } }, /* @__PURE__ */ React.createElement("h2", { style: { margin: 0, fontSize: 19, flex: 1 } }, L("Ng\u01B0\u1EDDi g\u1EEDi")), !editing && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => setEditing(true), style: { border: `1.5px solid ${OR}`, background: "#fff", color: OR, borderRadius: 10, padding: "6px 12px", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" } }, L("\u0110\u1ED5i"))), !editing ? /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, lineHeight: 1.5 } }, /* @__PURE__ */ React.createElement("b", null, c.sender_name), " \xB7 ", c.label, /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("span", { style: { color: "#555" } }, c.sender_role, " \xB7 ", c.contact_email), /* @__PURE__ */ React.createElement("div", { style: hintS }, L("\u0110\xE3 nh\u1EDB tr\xEAn m\xE1y n\xE0y, l\u1EA7n sau b\u1EA1n kh\xF4ng ph\u1EA3i nh\u1EADp l\u1EA1i."), " ", /* @__PURE__ */ React.createElement("button", { type: "button", onClick: forget, style: { border: "none", background: "none", padding: 0, color: OR, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: "inherit" } }, L("Kh\xF4ng ph\u1EA3i b\u1EA1n?")))) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Field, { label: L("Email li\xEAn h\u1EC7 *") }, /* @__PURE__ */ React.createElement("input", { type: "email", style: inp, value: c.contact_email, maxLength: 120, onChange: (e) => set("contact_email", e.target.value), autoComplete: "email" })), lk === "busy" && /* @__PURE__ */ React.createElement("p", { style: hintS }, L("\u0110ang ki\u1EC3m tra email\u2026")), lk === "found" && /* @__PURE__ */ React.createElement("p", { style: { ...hintS, color: "#166534" } }, L("\u2713 \u0110\xE3 \u0111i\u1EC1n s\u1EB5n t\u1EEB l\u1EA7n g\u1EEDi tr\u01B0\u1EDBc c\u1EE7a email n\xE0y. B\u1EA1n ki\u1EC3m tra l\u1EA1i, s\u1EEDa n\u1EBFu c\u1EA7n.")), /* @__PURE__ */ React.createElement("div", { style: { margin: "4px 0 10px" } }, /* @__PURE__ */ React.createElement("h3", { style: { margin: "0 0 6px", fontSize: 16 } }, L("Label")), /* @__PURE__ */ React.createElement(LabelField, { value: c.label, onChange: (v) => set("label", v), matched, onMatched: setMatched })), /* @__PURE__ */ React.createElement(Field, { label: L("T\xEAn ng\u01B0\u1EDDi g\u1EEDi *") }, /* @__PURE__ */ React.createElement("input", { style: inp, value: c.sender_name, maxLength: 120, onChange: (e) => set("sender_name", e.target.value), autoComplete: "name" })), /* @__PURE__ */ React.createElement(RolePicker, { value: c.sender_role, onChange: (v) => set("sender_role", v) }), !problem() && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => {
+    setErr("");
+    setEditing(false);
+  }, style: { marginTop: 10, width: "100%", padding: "12px", background: "#fff", color: OR, border: `2px solid ${OR}`, borderRadius: 12, fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" } }, L("Xong")))), err && /* @__PURE__ */ React.createElement("div", { role: "alert", style: { background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "0 0 12px", fontWeight: 600 } }, err), /* @__PURE__ */ React.createElement("h2", { style: { fontSize: 20, margin: "6px 0 10px" } }, L("B\u1EA1n mu\u1ED1n g\u1EEDi g\xEC?")), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 } }, CARDS.map(([k, title, sub, href, tip], i) => /* @__PURE__ */ React.createElement("div", { key: k, className: "vf-card", style: { position: "relative", border: "2px solid #ddd", borderRadius: 16, background: "#fff", padding: "16px 44px 14px 18px", boxSizing: "border-box", animation: "vfUp .55s cubic-bezier(.2,.8,.2,1) both", animationDelay: `${i * 70}ms` } }, /* @__PURE__ */ React.createElement("a", { href, onClick: pick, title: L(tip), style: { display: "block", textDecoration: "none", color: "inherit" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 18, fontWeight: 800, color: OR } }, L(title)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13.5, color: "#555", marginTop: 4, lineHeight: 1.45 } }, L(sub))), CHIPS[k] && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 } }, CHIPS[k].map(([t, h]) => /* @__PURE__ */ React.createElement("a", { key: h, href: h, onClick: pick, style: { fontSize: 13, fontWeight: 700, color: OR_DK, textDecoration: "none", border: `1.5px solid ${OR}`, borderRadius: 999, padding: "5px 11px", background: "#fff7f0" } }, L(t)))), k === "music" && /* @__PURE__ */ React.createElement("div", { role: "note", style: { marginTop: 10, background: "#fff6e5", border: "1px solid #f0cf94", color: "#7a4a00", borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.45 } }, L("\u26A0 VIEENT kh\xF4ng nh\u1EADn nh\u1EA1c do AI t\u1EA1o ra khi ch\u01B0a \u0111\xE1p \u1EE9ng quy \u0111\u1ECBnh ph\xE1t h\xE0nh."), " ", /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => setAiOpen(true), style: { border: "none", background: "none", padding: 0, color: OR_DK, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: "inherit", fontWeight: 700 } }, L("Xem quy \u0111\u1ECBnh"))), /* @__PURE__ */ React.createElement("div", { style: { position: "absolute", top: 12, right: 12 } }, /* @__PURE__ */ React.createElement(Tip, { text: tip }))))), /* @__PURE__ */ React.createElement("div", { style: { ...hintS, marginTop: 14, textAlign: "center" } }, L("C\u1EA7n g\u1EE1 b\xE0i, y\xEAu c\u1EA7u n\u1EC1n t\u1EA3ng (Spotify, YouTube, iTunes\u2026) ho\u1EB7c y\xEAu c\u1EA7u kh\xE1c?"), " ", /* @__PURE__ */ React.createElement("a", { href: "/newrequestdemo", onClick: pick, style: { color: OR, fontWeight: 800 } }, L("G\u1EEDi y\xEAu c\u1EA7u kh\xE1c \u2192")))), aiOpen && /* @__PURE__ */ React.createElement(AiWarningDialog, { onBack: () => setAiOpen(false), onContinue: () => setAiOpen(false) }));
 }

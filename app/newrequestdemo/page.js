@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { card, inp, Field, hintS, OR, FileSlot } from "../../lib/ReleaseInfoSections";
 import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
-import { getCarry, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
+import { getRememberedCarry, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
 import { REQUEST_KINDS, REQUEST_GROUPS } from "../../lib/requestForm";
 import { REQUEST_TYPES, fieldsForType, platformOptionsForType, YOUTUBE_PLATFORM_NOTE } from "../../lib/artistProfileRequestTypes";
 import { L } from "../../lib/i18n";
@@ -26,7 +26,7 @@ export default function NewRequestPage() {
   const [inboxKey, setInboxKey] = useState("");   // Round 832 — upload session for the optional proof file (Drive _INBOX/<key>)
   useEffect(() => { try { const a = new Uint8Array(12); crypto.getRandomValues(a); setInboxKey([...a].map((x) => x.toString(16).padStart(2, "0")).join("")); } catch { /* upload box stays hidden */ } }, []);
   useEffect(() => {
-    const c = getCarry(); if (c) setF((o) => ({ ...o, label: c.label || "", sender_name: c.sender_name || "", sender_role: c.sender_role || "", contact_email: c.contact_email || "" }));
+    const c = getRememberedCarry(); if (c) setF((o) => ({ ...o, label: c.label || "", sender_name: c.sender_name || "", sender_role: c.sender_role || "", contact_email: c.contact_email || "" }));
     try { const k = new URLSearchParams(window.location.search).get("kind"); if (k && REQUEST_KINDS[k]) { setF((o) => ({ ...o, kind: k })); setLocked(true); } } catch { /* ignore */ }
     try { const sp = new URLSearchParams(window.location.search); const arr = String(sp.get("kinds") || "").split(",").filter((x) => REQUEST_KINDS[x]); if (arr.length && !sp.get("kind")) { setPickSet(arr); setF((o) => ({ ...o, kind: o.kind || arr[0] })); } } catch { /* ignore */ }
     try {

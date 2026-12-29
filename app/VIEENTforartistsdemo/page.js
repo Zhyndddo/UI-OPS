@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { card, inp, Field, hintS, OR } from "../../lib/ReleaseInfoSections";
 import { getLastSent } from "../../lib/AfterSendActions";
 import { LabelField, RolePicker } from "../../lib/PhaiSinhPickers";
-import { getCarry, setCarry, EMAIL_RE, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
+import { getRememberedCarry, rememberCarry, forgetCarry, carryValid, setCarry, EMAIL_RE, LIGHT_PAGE_CSS } from "../../lib/EntryFork";
 import { AiWarningDialog } from "../../lib/ReleaseIntroStep";
 import { L } from "../../lib/i18n";
 import { useLang, LangSwitch } from "../../lib/useLang";
@@ -55,9 +55,25 @@ function Tip({ text }) {
   );
 }
 
+function problemOf(c) {
+  if (!String(c.label).trim()) return L("Vui lòng nhập Label (hoặc ghi tên nghệ sĩ nếu không có hãng).");
+  if (String(c.sender_name).trim().length < 2) return L("Vui lòng nhập tên người gửi.");
+  if (!String(c.sender_role).trim()) return L("Vui lòng chọn vai trò của bạn (Label owner, Label team hoặc ghi rõ vai trò khác).");
+  if (!EMAIL_RE.test(String(c.contact_email).trim())) return L("Vui lòng nhập email liên hệ hợp lệ.");
+  return "";
+}
+// small links under a card = straight to one kind, no second picker
+const CHIPS = {
+  music: [["Sản phẩm mới", "/newuploaddemo?loai=moi"], ["Bản phái sinh", "/newuploaddemo?loai=phai_sinh"], ["Chuyển net / Kho nhạc", "/newuploaddemo?loai=batch"]],
+  request: [["Claim TikTok", "/newrequestdemo?kind=manual_claim"], ["Report conflict", "/newrequestdemo?kind=report_conflict"], ["Profile nghệ sĩ", "/newrequestdemo?kind=artist_profile"]],
+};
+
 export default function ArtistsPageZeroDemo() {
   useLang(true);
-  const [open, setOpen] = useState(false);   // the card picker popup
+  const [editing, setEditing] = useState(true);   // Round 902 — sender block open for editing (closed to a one-line summary once it is valid and remembered)
+  const [aiOpen, setAiOpen] = useState(false);   // Round 902 — read-only view of the AI-music policy (no click is required to go on)
+  const [lk, setLk] = useState("");   // e-mail look-up note: "" | "busy" | "found" | "none"
+  const touched = useRef({}); const looked = useRef(""); const senderRef = useRef(null);
   const [trackRun, setTrackRun] = useState(0);   // Round 878 — "Xem tình trạng" inside the "Tôi có mã" box (embedded tracking, needs code + e-mail)
   const [showCode, setShowCode] = useState(false);   // Round 856 — the "Tôi có mã" section at the top of the page is open
   const [rcode, setRcode] = useState(""); const [remail, setRemail] = useState("");
@@ -65,8 +81,7 @@ export default function ArtistsPageZeroDemo() {
   const [c, setC] = useState({ label: "", sender_name: "", sender_role: "", contact_email: "" });
   const [matched, setMatched] = useState(false);
   const [err, setErr] = useState("");
-  const [aiHref, setAiHref] = useState("");   // Round 887 — the AI-music warning shows before the "Gửi nhạc" card opens; this is where it goes on "Tôi đã hiểu"
-  useEffect(() => { const saved = getCarry(); if (saved) setC((o) => ({ ...o, ...saved })); }, []);
+  useEffect(() => { const saved = getRememberedCarry(); if (saved) { setC((o) => ({ ...o, ...saved })); looked.current = String(saved.contact_email || "").trim().toLowerCase(); setEditing(!carryValid(saved)); } }, []);   // Round 902 — remembered on this device
   // Round 874 — after a form was sent: "Sửa phiếu vừa gửi" opens this page with ?code=; otherwise the box offers the latest code sent from this browser (the sender can change it)
   const [lastCode, setLastCode] = useState("");
   useEffect(() => {
@@ -78,26 +93,25 @@ export default function ArtistsPageZeroDemo() {
       if (q) setShowCode(true);
     } catch (e) { /* ignore */ }
   }, []);
-  const set = (k, v) => setC((o) => ({ ...o, [k]: v }));
-  function problem() {
-    if (!String(c.label).trim()) return L("Vui lòng nhập Label (hoặc ghi tên nghệ sĩ nếu không có hãng).");
-    if (String(c.sender_name).trim().length < 2) return L("Vui lòng nhập tên người gửi.");
-    if (!String(c.sender_role).trim()) return L("Vui lòng chọn vai trò của bạn (Label owner, Label team hoặc ghi rõ vai trò khác).");
-    if (!EMAIL_RE.test(String(c.contact_email).trim())) return L("Vui lòng nhập email liên hệ hợp lệ.");
-    return "";
-  }
-  function next() {
-    const p = problem();
-    if (p) { setErr(p); return; }
-    setErr(""); setCarry(c); setOpen(true);
-  }
-  useEffect(() => {   // popup: Esc closes, page behind does not scroll
-    if (!open) return undefined;
-    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [open]);
+  const set = (k, v) => { if (k !== "contact_email") touched.current[k] = true; setC((o) => ({ ...o, [k]: v })); };
+  // Round 902 — a NEW e-mail: quick look-up of the newest form it sent, fill the boxes the sender did not type by hand
+  useEffect(() => {
+    const em = String(c.contact_email || "").trim().toLowerCase();
+    if (!EMAIL_RE.test(em) || em === looked.current) return undefined;
+    const t = setTimeout(async () => {
+      looked.current = em; touched.current = {}; setLk("busy");
+      try {
+        const r = await fetch("/api/sender-lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: em }) });
+        const j = await r.json().catch(() => ({}));
+        if (j && j.found) { setC((o) => ({ ...o, label: j.label || o.label, sender_name: j.sender_name || o.sender_name, sender_role: j.sender_role || o.sender_role })); setLk("found"); setEditing(true); }
+        else setLk("none");
+      } catch { setLk(""); }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [c.contact_email]);
+  useEffect(() => { if (!problemOf(c)) rememberCarry(c); }, [c]);   // remember on this device as soon as the block is complete
+  const problem = () => problemOf(c);
+  const forget = () => { forgetCarry(); looked.current = ""; touched.current = {}; setLk(""); setC({ label: "", sender_name: "", sender_role: "", contact_email: "" }); setMatched(false); setEditing(true); };
   // one code box for every kind of code: RQ- (request) and PS- (Phái sinh) open the form with the old answers; RD- is only a reference code
   async function openByCode() {
     setCerr(""); setCinfo(""); setCbusy(true);
@@ -127,11 +141,10 @@ export default function ArtistsPageZeroDemo() {
       throw new Error(L("Mã không đúng dạng. Mã bắt đầu bằng RQ-, PS- hoặc RD- (xem trong email xác nhận)."));
     } catch (e) { setCerr(e.message); } finally { setCbusy(false); }
   }
-  function pick(e, aiTo = "") {   // a card = a normal link; check the sender block first and carry it
+  function pick(e) {   // a card / chip = a normal link; the sender block must be complete first (it is carried to the next page)
     const p = problem();
-    if (p) { e.preventDefault(); setErr(p); setOpen(false); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* ignore */ } return; }
-    setCarry(c);
-    if (aiTo) { e.preventDefault(); setAiHref(aiTo); }   // "Gửi nhạc" = uploading music: show the AI policy warning first
+    if (p) { e.preventDefault(); setErr(p); setEditing(true); try { senderRef.current && senderRef.current.scrollIntoView({ behavior: "smooth", block: "center" }); } catch { /* ignore */ } return; }
+    rememberCarry(c);
   }
   const wrap = { maxWidth: 760, margin: "0 auto", padding: "18px 14px 60px", fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif", color: "#222", position: "relative", zIndex: 1 };
   return (
@@ -172,47 +185,45 @@ export default function ArtistsPageZeroDemo() {
               <p style={hintS}><a href="/tracuudemo" style={{ color: OR, fontWeight: 800 }}>{L("Mở trang tra cứu riêng (hoặc quét QR) →")}</a></p>
             </div>)}
         </div>
-        <>
-        <div style={card}>
-          <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L("Label")}</h2>
-          <LabelField value={c.label} onChange={(v) => set("label", v)} matched={matched} onMatched={setMatched} />
-        </div>
-        <div style={{ ...card, padding: "14px 16px" }}>
-          <h2 style={{ margin: "0 0 8px", fontSize: 19 }}>{L("Người gửi")}</h2>
-          <Field label={L("Tên người gửi *")}><input style={inp} value={c.sender_name} maxLength={120} onChange={(e) => set("sender_name", e.target.value)} autoComplete="name" /></Field>
-          <RolePicker value={c.sender_role} onChange={(v) => set("sender_role", v)} />
-          <Field label={L("Email liên hệ *")}><input type="email" style={inp} value={c.contact_email} maxLength={120} onChange={(e) => set("contact_email", e.target.value)} autoComplete="email" /></Field>
+        <div ref={senderRef} style={{ ...card, padding: "14px 16px", borderColor: err ? "#e5484d" : undefined }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: editing ? 8 : 0 }}>
+            <h2 style={{ margin: 0, fontSize: 19, flex: 1 }}>{L("Người gửi")}</h2>
+            {!editing && <button type="button" onClick={() => setEditing(true)} style={{ border: `1.5px solid ${OR}`, background: "#fff", color: OR, borderRadius: 10, padding: "6px 12px", fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>{L("Đổi")}</button>}
+          </div>
+          {!editing ? (
+            <div style={{ fontSize: 15, lineHeight: 1.5 }}>
+              <b>{c.sender_name}</b> · {c.label}<br /><span style={{ color: "#555" }}>{c.sender_role} · {c.contact_email}</span>
+              <div style={hintS}>{L("Đã nhớ trên máy này, lần sau bạn không phải nhập lại.")} <button type="button" onClick={forget} style={{ border: "none", background: "none", padding: 0, color: OR, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: "inherit" }}>{L("Không phải bạn?")}</button></div>
+            </div>
+          ) : (
+            <>
+              <Field label={L("Email liên hệ *")}><input type="email" style={inp} value={c.contact_email} maxLength={120} onChange={(e) => set("contact_email", e.target.value)} autoComplete="email" /></Field>
+              {lk === "busy" && <p style={hintS}>{L("Đang kiểm tra email…")}</p>}
+              {lk === "found" && <p style={{ ...hintS, color: "#166534" }}>{L("✓ Đã điền sẵn từ lần gửi trước của email này. Bạn kiểm tra lại, sửa nếu cần.")}</p>}
+              <div style={{ margin: "4px 0 10px" }}><h3 style={{ margin: "0 0 6px", fontSize: 16 }}>{L("Label")}</h3><LabelField value={c.label} onChange={(v) => set("label", v)} matched={matched} onMatched={setMatched} /></div>
+              <Field label={L("Tên người gửi *")}><input style={inp} value={c.sender_name} maxLength={120} onChange={(e) => set("sender_name", e.target.value)} autoComplete="name" /></Field>
+              <RolePicker value={c.sender_role} onChange={(v) => set("sender_role", v)} />
+              {!problem() && <button type="button" onClick={() => { setErr(""); setEditing(false); }} style={{ marginTop: 10, width: "100%", padding: "12px", background: "#fff", color: OR, border: `2px solid ${OR}`, borderRadius: 12, fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>{L("Xong")}</button>}
+            </>
+          )}
         </div>
         {err && <div role="alert" style={{ background: "#fde8e8", border: "1px solid #f3b4b4", color: "#a11", borderRadius: 12, padding: "12px 14px", margin: "0 0 12px", fontWeight: 600 }}>{err}</div>}
-        <button type="button" onClick={next} style={{ width: "100%", padding: "16px", background: OR, color: "#fff", border: "none", borderRadius: 14, fontSize: 18, fontWeight: 800, cursor: "pointer" }}>{L("Tiếp tục")}</button>
+        <h2 style={{ fontSize: 20, margin: "6px 0 10px" }}>{L("Bạn muốn gửi gì?")}</h2>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+          {CARDS.map(([k, title, sub, href, tip], i) => (
+            <div key={k} className="vf-card" style={{ position: "relative", border: "2px solid #ddd", borderRadius: 16, background: "#fff", padding: "16px 44px 14px 18px", boxSizing: "border-box", animation: "vfUp .55s cubic-bezier(.2,.8,.2,1) both", animationDelay: `${i * 70}ms` }}>
+              <a href={href} onClick={pick} title={L(tip)} style={{ display: "block", textDecoration: "none", color: "inherit" }}>
+                <div style={{ fontSize: 18, fontWeight: 800, color: OR }}>{L(title)}</div>
+                <div style={{ fontSize: 13.5, color: "#555", marginTop: 4, lineHeight: 1.45 }}>{L(sub)}</div>
+              </a>
+              {CHIPS[k] && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>{CHIPS[k].map(([t, h]) => <a key={h} href={h} onClick={pick} style={{ fontSize: 13, fontWeight: 700, color: OR_DK, textDecoration: "none", border: `1.5px solid ${OR}`, borderRadius: 999, padding: "5px 11px", background: "#fff7f0" }}>{L(t)}</a>)}</div>}
+              {k === "music" && <div role="note" style={{ marginTop: 10, background: "#fff6e5", border: "1px solid #f0cf94", color: "#7a4a00", borderRadius: 10, padding: "8px 10px", fontSize: 12.5, lineHeight: 1.45 }}>{L("⚠ VIEENT không nhận nhạc do AI tạo ra khi chưa đáp ứng quy định phát hành.")} <button type="button" onClick={() => setAiOpen(true)} style={{ border: "none", background: "none", padding: 0, color: OR_DK, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: "inherit", fontWeight: 700 }}>{L("Xem quy định")}</button></div>}
+              <div style={{ position: "absolute", top: 12, right: 12 }}><Tip text={tip} /></div>
+            </div>))}
+        </div>
         <div style={{ ...hintS, marginTop: 14, textAlign: "center" }}>{L("Cần gỡ bài, yêu cầu nền tảng (Spotify, YouTube, iTunes…) hoặc yêu cầu khác?")} <a href="/newrequestdemo" onClick={pick} style={{ color: OR, fontWeight: 800 }}>{L("Gửi yêu cầu khác →")}</a></div>
-        {open && (
-          <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
-            <div role="dialog" aria-modal="true" aria-label={L("Bạn muốn gửi gì?")} onClick={(e) => e.stopPropagation()}
-              style={{ background: "#fff", borderRadius: 18, width: "min(860px, 100%)", maxHeight: "92vh", overflowY: "auto", padding: "18px 18px 22px", boxShadow: "0 20px 60px rgba(0,0,0,.35)" }}>
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-                <div style={{ flex: 1 }}>
-                  <h2 style={{ fontSize: 22, margin: "0 0 4px", color: "#222" }}>{L("Bạn muốn gửi gì?")}</h2>
-                  <p style={{ ...hintS, margin: "0 0 12px" }}>{L("Bấm vào một thẻ để mở đúng trang. Bấm dấu ? nếu chưa chắc nên chọn thẻ nào.")}</p>
-                </div>
-                <button type="button" onClick={() => setOpen(false)} aria-label={L("Đóng")} style={{ border: "none", background: "#eee", borderRadius: 18, width: 36, height: 36, fontSize: 20, lineHeight: 1, cursor: "pointer", color: "#444" }}>×</button>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
-                {CARDS.map(([k, title, sub, href, tip], i) => (
-                  <div key={k} className="vf-card" style={{ position: "relative", animation: "vfUp .55s cubic-bezier(.2,.8,.2,1) both", animationDelay: `${i * 70}ms` }}>
-                    <a href={href} onClick={(e) => pick(e, k === "music" ? href : "")} title={L(tip)} style={{ display: "block", textDecoration: "none", color: "inherit", padding: "16px 44px 16px 18px", borderRadius: 16, border: "2px solid #ddd", background: "#fff", height: "100%", boxSizing: "border-box" }}>
-                      <div style={{ fontSize: 18, fontWeight: 800, color: OR }}>{L(title)}</div>
-                      <div style={{ fontSize: 13.5, color: "#555", marginTop: 4, lineHeight: 1.45 }}>{L(sub)}</div>
-                    </a>
-                    <div style={{ position: "absolute", top: 12, right: 12 }}><Tip text={tip} /></div>
-                  </div>))}
-              </div>
-            </div>
-          </div>
-        )}
-        </>
       </div>
-      {aiHref && <AiWarningDialog onBack={() => setAiHref("")} onContinue={() => { window.location.href = aiHref; }} />}
+      {aiOpen && <AiWarningDialog onBack={() => setAiOpen(false)} onContinue={() => setAiOpen(false)} />}
     </>
   );
 }
