@@ -1,9 +1,11 @@
 /* Round 897 — Tết lab: woven branch, wind, radio, booth, chips (lib/TetBranch.js, TetRadio.js, TetBooth.js). All click-through except the interactive bits. */
-.branchSvg { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; overflow: visible; }
+.branchSvg { position: fixed; left: 0; top: 0; z-index: 311; pointer-events: none; overflow: visible; }
 /* Round 902 — photo branches: .brBack (wood) sits UNDER the page text (z -1, body background is made transparent while the tree is on, see globals.css);
    .brFront (hanging blossoms, letters, woven branch) sits ABOVE the text (z 40); buttons / fields are lifted to z 41 by the data-tetbranch rule in globals.css. */
 .brBack { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .brFront { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+.brTop { position: fixed; inset: 0; z-index: 310; pointer-events: none; overflow: hidden; }   /* the plane above the top bar (z 300) */
+.clipN { position: absolute; inset: 0; pointer-events: none; }
 .brBox { position: absolute; }
 .layer { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; transition: opacity 0.9s ease; }
 .mirror > .layer, .mirror > .hitSvg { transform: scaleX(-1); }
