@@ -130,3 +130,20 @@
 .stool { width: 52px; height: 44px; border-radius: 8px 8px 3px 3px; background: #e5432e; border: 2px solid #8f1c0e; box-shadow: inset 0 6px 0 #ff6a54; }
 .stool.blue { background: #3aa6d8; border-color: #1d6e96; box-shadow: inset 0 6px 0 #6fc6ee; }
 @media (max-width: 768px) { .stall { padding: 8px 12px 0; } .packs { display: none; } .stall .shop { grid-template-columns: 54px 1fr 54px; } }
+
+/* Round 903 — bonsai popup (lib/TetBonsai.js): see-through, closes ONLY with the X button */
+.bsBg { position: fixed; inset: 0; z-index: 2000; background: rgba(20, 5, 8, 0.32); display: flex; align-items: center; justify-content: center; padding: 12px; overflow: auto; }
+.bsPanel { position: relative; width: min(96vw, 880px); max-height: 96vh; overflow: auto; background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(3px); border: 1px solid rgba(255, 214, 120, 0.4); border-radius: 18px; padding: 10px 12px 14px; color: #ffe9b8; }
+.bsX { position: absolute; top: 8px; right: 10px; width: 38px; height: 38px; border-radius: 50%; border: 2px solid #ffd23f; background: #8b1a1a; color: #ffe9b8; font-size: 18px; font-weight: 900; cursor: pointer; z-index: 3; }
+.bsTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-right: 52px; font-size: 13px; }
+.bsTop b { font-size: 15px; }
+.bsSw { padding: 5px 12px; border-radius: 999px; border: 1px solid #ffd23f; background: rgba(139, 26, 26, 0.85); color: #ffe9b8; font-weight: 700; cursor: pointer; }
+.bsSvg { display: block; width: 100%; height: auto; max-height: 74vh; }
+.bsPack { cursor: pointer; transform-box: fill-box; transform-origin: 50% 0%; animation: tetBloomSway 4s ease-in-out infinite; }
+.bsPack[data-done="1"] { animation: none; opacity: 0.8; }
+.bsPack:hover { filter: drop-shadow(0 0 5px #ffd23f); }
+.bsCard { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; width: min(88%, 460px); background: #fff4d6; color: #5a1a14; border: 2px solid #d9a300; border-radius: 14px; padding: 14px 18px 12px; text-align: center; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); animation: bsPop 0.35s ease-out; z-index: 2; }
+.bsCard p { margin: 6px 0 10px; font-size: 15px; line-height: 1.45; font-weight: 600; }
+.bsCard button { padding: 6px 14px; border-radius: 8px; border: none; background: #d62828; color: #fff; font-weight: 700; cursor: pointer; }
+.bsEnv { font-size: 30px; }
+@keyframes bsPop { from { transform: translateY(18px) scale(0.92); opacity: 0; } to { transform: none; opacity: 1; } }
