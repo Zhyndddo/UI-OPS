@@ -1119,8 +1119,15 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
 
   async function removeEntry(entry) {
     await supabase.from("media_booking_content_entries").delete().eq("id", entry.id);
-    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+    const remaining = entries.filter((e) => e.id !== entry.id);
+    setEntries(remaining);
     setSummary(null);
+    // Round 903 — deleting the LAST row of a brand that was already summarized: Summarize is disabled with no rows, so re-run it here with the empty list
+    // (rollup row -> 0, package line recomputed from the other brands, grid snapshot emptied) instead of leaving the old numbers in the Packages panel.
+    const scopeBrand = isAds ? (entry.brand || "") : isSocial ? brand : isCommunity ? communityBrand : isTikTokChannel ? tiktokBrand : "";
+    const left = isAds ? remaining.filter((e) => (e.brand || "") === scopeBrand) : remaining;
+    const hadRollup = (summarizedRows || []).some((r) => r.category_id === selectedCategoryId && (r.brand || "") === scopeBrand && (r.total_posts || r.total_money));
+    if (left.length === 0 && hadRollup && activePackage) await handleSummarize(remaining);
   }
 
   // Summarize both computes the on-screen rollup AND persists a
@@ -1129,7 +1136,10 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
   // reopening the ticket. TikTok Channel uses a different formula (per-row
   // (sum of phases) × channel count, not just an additive row count) and
   // rolls up per-brand instead of per-platform.
-  async function handleSummarize() {
+  // Round 903 — `override` = the grid rows to summarize instead of the live `entries` state; removeEntry passes the (now empty) list when the LAST row of a brand
+  // is deleted — the Summarize button is disabled with no rows, so the package line / rollup / snapshot kept the old numbers.
+  async function handleSummarize(override) {
+    const ents = override ?? entries;
     // Round 442 — no active package, nothing to Summarize into (grid and
     // rollup are both package-scoped now).
     if (!activePackage) return;
@@ -1144,7 +1154,7 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
       // Round 599 — Đợt 1 + Đợt 2: (Số Kênh × Số Bài) of each wave, added
       // together per row, so Đợt 2 counts INTO the same package line.
       // (The Creation / Link-paid targets in saveDot2Targets are separate.)
-      const rows = entries.map((e) => ({
+      const rows = ents.map((e) => ({
         ...e,
         totalPosts: (e.channel_count || 0) * (e.count_posts || 0) + (e.channel_count_dot2 || 0) * (e.count_posts_dot2 || 0),
       }));
@@ -1185,7 +1195,7 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
       // Summarize, into whichever package is active. Keyed by the real
       // sub-brand (tiktokBrand), not the mushed "" the line above uses —
       // see snapshotEntriesFor's comment.
-      await saveEntrySnapshot(selectedCategoryId, tiktokBrand, entries);
+      await saveEntrySnapshot(selectedCategoryId, tiktokBrand, ents);
       return;
     }
 
@@ -1198,7 +1208,7 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
       // (see BuildPackagePopup). Only brands with at least one filled-in
       // metric get a row — an ad-platform group nobody touched doesn't
       // leave a stray 0 row behind.
-      const rows = entries.map((e) => ({ ...e, amount: (e.count_posts || 0) * (e.unit_price || 0) }));
+      const rows = ents.map((e) => ({ ...e, amount: (e.count_posts || 0) * (e.unit_price || 0) }));
       setSummary(rows);
 
       const totalsByBrand = {};
@@ -1272,7 +1282,7 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
         await syncPackageLine({ key: `${selectedCategoryId}::${adsBrandKey}`, categoryId: selectedCategoryId, categoryName: "Ads", isAds: true, brand: adsBrandKey, totalMoney, totalPosts: totalQty, detailText, metricQuantities });
         // Round 287 — this ad brand's own grid rows, as they stood at this
         // Summarize, into whichever package is active.
-        await saveEntrySnapshot(selectedCategoryId, adsBrandKey, entries.filter((e) => e.brand === adsBrandKey));
+        await saveEntrySnapshot(selectedCategoryId, adsBrandKey, ents.filter((e) => e.brand === adsBrandKey));
       }
       setCategoryTotals((prev) => {
         const next = { ...prev, ...totalsByBrand };
@@ -1289,7 +1299,7 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
 
     const byPlatform = {};
     PLATFORMS.forEach((p) => (byPlatform[p] = { platform: p, channelCount: 0, totalPosts: 0 }));
-    entries.forEach((e) => {
+    ents.forEach((e) => {
       if (!e.platform) return;
       // channel_count defaults to 1 and stays that way for Social (no
       // Số Kênh column there) — so summing it is equivalent to counting
@@ -1332,7 +1342,7 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
     // Round 287 — this brand bracket's own grid rows, as they stood at
     // this Summarize, into whichever package is active. Keyed by the real
     // brand (rollupBrand), not the mushed "" the line above uses.
-    await saveEntrySnapshot(selectedCategoryId, rollupBrand, entries);
+    await saveEntrySnapshot(selectedCategoryId, rollupBrand, ents);
   }
 
   // "Skip" — marks a Hạng Mục as intentionally not applicable, satisfying
