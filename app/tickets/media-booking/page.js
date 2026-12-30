@@ -1139,7 +1139,7 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
   // Round 903 — `override` = the grid rows to summarize instead of the live `entries` state; removeEntry passes the (now empty) list when the LAST row of a brand
   // is deleted — the Summarize button is disabled with no rows, so the package line / rollup / snapshot kept the old numbers.
   async function handleSummarize(override) {
-    const ents = override ?? entries;
+    const ents = Array.isArray(override) ? override : entries;   // the button passes its click event as the 1st argument — only a real array counts as an override
     // Round 442 — no active package, nothing to Summarize into (grid and
     // rollup are both package-scoped now).
     if (!activePackage) return;
@@ -2599,7 +2599,7 @@ function PackageBuilderPopup({ ticket, onClose, onStatusChange, initialPackageId
                       theme-correct var(--accent-on) text — white on light
                       theme, dark on dark theme) the Build Package button
                       below already uses, so no new hardcoded colors. */}
-                  <button className={styles.btnPrimary} onClick={handleSummarize} disabled={entries.length === 0}>Summarize</button>
+                  <button className={styles.btnPrimary} onClick={() => handleSummarize()} disabled={entries.length === 0}>Summarize</button>
                   <button
                     className={styles.btnSecondary}
                     onClick={handleSkip}
