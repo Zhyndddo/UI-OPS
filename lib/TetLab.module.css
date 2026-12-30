@@ -132,7 +132,7 @@
 @media (max-width: 768px) { .stall { padding: 8px 12px 0; } .packs { display: none; } .stall .shop { grid-template-columns: 54px 1fr 54px; } }
 
 /* Round 903 — bonsai popup (lib/TetBonsai.js): see-through, closes ONLY with the X button */
-.bsBg { position: fixed; inset: 0; z-index: 2000; background: rgba(20, 5, 8, 0.32); display: flex; align-items: center; justify-content: center; padding: 12px; overflow: auto; }
+.bsBg { position: fixed; inset: 0; z-index: 2000; background: radial-gradient(ellipse at 50% 35%, rgba(110, 18, 51, 0.92), rgba(58, 10, 28, 0.95) 55%, rgba(31, 6, 16, 0.97)); display: flex; align-items: center; justify-content: center; padding: 12px; overflow: auto; }
 .bsPanel { position: relative; width: min(96vw, 880px); max-height: 96vh; overflow: auto; background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(3px); border: 1px solid rgba(255, 214, 120, 0.4); border-radius: 18px; padding: 10px 12px 14px; color: #ffe9b8; }
 .bsX { position: absolute; top: 8px; right: 10px; width: 38px; height: 38px; border-radius: 50%; border: 2px solid #ffd23f; background: #8b1a1a; color: #ffe9b8; font-size: 18px; font-weight: 900; cursor: pointer; z-index: 3; }
 .bsTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-right: 52px; font-size: 13px; }
@@ -147,3 +147,16 @@
 .bsCard button { padding: 6px 14px; border-radius: 8px; border: none; background: #d62828; color: #fff; font-weight: 700; cursor: pointer; }
 .bsEnv { font-size: 30px; }
 @keyframes bsPop { from { transform: translateY(18px) scale(0.92); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.bsBokeh { position: absolute; border-radius: 50%; pointer-events: none; filter: blur(2px); animation: bsFloat 8s ease-in-out infinite alternate; }
+.bsPetal { position: absolute; top: -20px; border-radius: 80% 0 80% 0; background: rgba(255, 214, 120, 0.8); pointer-events: none; animation: bsFall 9s linear infinite; }
+.bsLan { position: absolute; top: 0; pointer-events: none; filter: drop-shadow(0 0 18px rgba(255, 150, 60, 0.55)); transform-origin: 50% 0; animation: bsSwing 5s ease-in-out infinite alternate; }
+.bsLanL { left: 3%; }
+.bsLanR { right: 3%; animation-delay: -2s; }
+.bsNote { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; width: min(88%, 420px); background: rgba(255, 244, 214, 0.95); color: #5a1a14; border: 2px solid #d9a300; border-radius: 12px; padding: 10px 14px; text-align: center; font-weight: 600; font-size: 14px; }
+.bsDate { display: block; font-style: italic; opacity: 0.8; }
+.bsCount { display: block; font-style: italic; opacity: 0.75; margin-bottom: 8px; }
+.bsBtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+@keyframes bsFloat { from { transform: translateY(0); } to { transform: translateY(-26px); } }
+@keyframes bsFall { from { transform: translateY(0) rotate(0); opacity: 0.9; } to { transform: translateY(105vh) rotate(260deg); opacity: 0.2; } }
+@keyframes bsSwing { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
