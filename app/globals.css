@@ -485,6 +485,10 @@ input[type="checkbox"][data-switch]:checked::after { transform: translateX(18px)
   --accent: #ffc83d; --accent-soft: #ff6b5b; --accent-on: #2a0a0c; --title-hl: #ffd75e;
 }
 
+/* Round 904 — the Tết colours deepen as mùng 1 gets closer (--tet-heat 0 → 1 over the last 40 days, set by lib/TetLab.js with the 🎨 button) */
+[data-tettheme="1"][data-theme="light"] { --bg: color-mix(in srgb, #f4d4bd calc(var(--tet-heat, 0) * 100%), #fbefe3); --bg-body: var(--bg); --border-strong: color-mix(in srgb, #8c0f14 calc(var(--tet-heat, 0) * 100%), #b3151c); }
+[data-tettheme="1"][data-theme="dark"], [data-tettheme="1"][data-theme="zhyn"] { --bg: color-mix(in srgb, #2e0b10 calc(var(--tet-heat, 0) * 100%), #1d0a0c); --bg-body: var(--bg); }
+
 /* Round 902 — Tết photo branches (lib/TetBranch.js): the wood layer sits at z-index -1, which only shows if body paints no background of its own (html already paints the same colour);
    the blossom layer is z-index 40 and sits ABOVE page text, so buttons / fields are lifted above it. :where() = zero specificity, so any button that sets its own position / z-index keeps it. */
 html[data-tetbranch="1"] body { background: transparent; }

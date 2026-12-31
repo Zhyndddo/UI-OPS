@@ -160,3 +160,14 @@
 @keyframes bsFloat { from { transform: translateY(0); } to { transform: translateY(-26px); } }
 @keyframes bsFall { from { transform: translateY(0) rotate(0); opacity: 0.9; } to { transform: translateY(105vh) rotate(260deg); opacity: 0.2; } }
 @keyframes bsSwing { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+
+/* Round 904 — two lanterns hanging just under the top bar, and a glowing red-package button that opens the bonsai (dev accounts only, like the rest of the lab) */
+.topLan { position: fixed; top: calc(var(--topbar-height, 44px) - 8px); z-index: 305; width: 46px; height: auto; pointer-events: none; filter: drop-shadow(0 0 12px rgba(255, 150, 60, 0.5)); transform-origin: 50% 0; animation: bsSwing 5s ease-in-out infinite alternate; }
+.topLanL { left: 14px; }
+.topLanR { right: 14px; animation-delay: -2.4s; }
+.spark { position: fixed; right: 22px; bottom: 26px; z-index: 600; width: 54px; height: 54px; border-radius: 50%; border: 2px solid #ffd23f; background: radial-gradient(circle at 35% 30%, #e5322d, #8b1a1a); color: #fff; font-size: 26px; cursor: pointer; box-shadow: 0 0 0 0 rgba(255, 210, 63, 0.7), 0 6px 18px rgba(0, 0, 0, 0.35); animation: sparkPulse 2.4s ease-out infinite; }
+.spark:hover { transform: scale(1.08); }
+.spark::after { content: "✦"; position: absolute; top: -6px; right: -2px; font-size: 15px; color: #ffe38a; animation: sparkTwinkle 1.6s ease-in-out infinite; }
+@keyframes sparkPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 210, 63, 0.7), 0 6px 18px rgba(0, 0, 0, 0.35); } 70% { box-shadow: 0 0 0 16px rgba(255, 210, 63, 0), 0 6px 18px rgba(0, 0, 0, 0.35); } 100% { box-shadow: 0 0 0 0 rgba(255, 210, 63, 0), 0 6px 18px rgba(0, 0, 0, 0.35); } }
+@keyframes sparkTwinkle { 0%, 100% { opacity: 0.25; transform: scale(0.7) rotate(0); } 50% { opacity: 1; transform: scale(1.15) rotate(25deg); } }
+@media (prefers-reduced-motion: reduce) { .topLan, .spark, .spark::after { animation: none; } }

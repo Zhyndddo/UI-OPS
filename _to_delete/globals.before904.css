@@ -1,0 +1,491 @@
+/* Theme variables — dark is the default. [data-theme="light"] on <html>
+   overrides them. Every color used across shared.module.css (and ideally
+   page-level inline styles) should reference one of these instead of a
+   hardcoded hex, so the whole app actually responds to the toggle rather
+   than just isolated pieces of it. */
+
+:root {
+  /* Height of the sticky TopBar — table header rows (see .table th in
+     shared.module.css) pin themselves at this offset once they scroll to
+     the top of the viewport, so they float directly under the topbar
+     instead of under it or with a gap above it. Keep in sync with
+     TopBar.js's own minHeight if that bar's padding/font ever changes. */
+  --topbar-height: 44px;
+  /* Round 284 — height of the new fixed BottomBar (lib/BottomBar.js),
+     same "reserve the space in the content column" idiom as
+     --topbar-height above (see AppShell.js's paddingBottom). Keep in sync
+     with BottomBar.js's own minHeight. */
+  --bottombar-height: 46px;
+  --bg: #0a0a0a;
+  --bg-body: #0b0b0b;
+  --bg-card: #121212;
+  --bg-input: #141414;
+  --bg-hover: #111111;
+  --border: #262626;
+  --border-strong: #333333;
+  --text: #f4f4f4;
+  --text-muted: #999999;
+  --text-faint: #666666;
+  --text-dim: #555555;
+  --accent: #ff6b1a;
+  --accent-soft: #ff9d5c;
+  --accent-on: #0a0a0a; /* text color used ON TOP of the accent background */
+  --success-bg: rgba(76, 175, 80, 0.15);
+  --success-fg: #7ee6a8;
+  --warn-bg: rgba(255, 193, 7, 0.15);
+  --warn-fg: #ffca4d;
+  --error-bg: #2a1212;
+  --error-border: #5a2323;
+  --error-fg: #ff9d9d;
+
+  /* Round 77 — shared "this row needs attention" highlight (This/Next
+     Week in Upload, Releasing Today in Booking, and anywhere else that
+     wants the same treatment). Deliberately the SAME fixed dark
+     orange-black box in both themes, not theme-driven — it's meant to
+     read as a distinct accent card regardless of page theme, the same
+     way it already worked on dark. --highlight-text/-text-faint are
+     forced (not var(--text)/var(--text-faint)) because those flip to
+     near-black on the light theme, which went unreadable against this
+     always-dark box — that's the bug this round fixes. Use these 3
+     together (bg for the sticky/lead cell, row-tint for the row's own
+     background, text/text-faint for anything drawn on top of bg) instead
+     of hardcoding the hex values inline, so every future user of this
+     pattern gets the light-theme fix for free. */
+  --highlight-bg: #2a1c0f;
+  --highlight-row-tint: rgba(255, 107, 26, 0.08);
+  --highlight-text: #ffffff;
+  --highlight-text-faint: #ffcb9a;
+  /* Round 472 — title colour on the PASTEL date-highlight rows (yellow today / light blue this week, lib/releaseDateHighlight.js). White/near-white titles vanished on those fills in dark themes; a deep orange reads on both. Light theme keeps its dark text. */
+  --date-highlight-link: #a63d00;
+
+  /* Round 83 item 2 — "unfilled field" highlight for New Release Setup
+     (app/workstation/upload/page.js). Fixed purple in both themes per
+     explicit request (#9D00FF), same "deliberately not theme-driven"
+     reasoning as --highlight-* above — it needs to read as a distinct
+     alert color regardless of page theme. */
+  --missing-highlight: #9d00ff;
+  --missing-highlight-bg: rgba(157, 0, 255, 0.12);
+}
+
+/* Round 284 follow-up — on phones the bottom bar switches to a stacked
+   two-row layout (logo on top, pagination controls below — see
+   BottomBar.js's isMobile branch) because the single-row desktop layout's
+   pagination controls (page-size select + Prev + "Page X / Y" + Next) need
+   ~320px on their own and don't fit beside the count text and logo in a
+   375px-wide bar; that used to leave the select and Prev button clipped
+   off-screen by the row's overflow:hidden, unreachable on mobile. Same
+   breakpoint useIsMobile() uses (768px), so this stays in lockstep with
+   BottomBar.js's own isMobile switch instead of drifting out of sync with
+   it. AppShell's paddingBottom and Sidebar's mobile-drawer bottom offset
+   both read this same var, so the extra reserved space follows for free. */
+@media (max-width: 768px) {
+  :root {
+    --bottombar-height: 78px;
+  }
+}
+
+/* Round 325 — explicit "dark" selector, added alongside [data-theme="light"]
+   and [data-theme="zhyn"] below it. Bug fix: the magic link theme lock
+   (Config -> Magic Link Theme, lib/magicLinkThemeLock.js) sets
+   data-theme={themeLock} on a DIV NESTED inside <body>, not on <html> —
+   ThemeContext.js still separately sets data-theme on <html> from the
+   VISITOR's own browser localStorage. Locking to "light" or "zhyn" always
+   worked, because those values have their own selector here that matches
+   the div directly and redefines the color vars right on it. Locking to
+   "dark" silently did nothing: there was no [data-theme="dark"] rule at
+   all — dark only ever "worked" via :root, which strictly means the
+   <html> element, never a descendant — so the div just kept INHERITING
+   whatever the visitor's own <html data-theme> already resolved to (their
+   own saved theme, e.g. "light"), which is exactly the "current theme I'm
+   using is overriding it" symptom reported. This block is a straight
+   duplicate of :root's color vars (not the non-color vars like
+   --topbar-height, which aren't theme-driven) so "dark" can now be
+   explicitly selected on any element, the same way "light"/"zhyn" already
+   could. */
+[data-theme="dark"] {
+  --bg: #0a0a0a;
+  --bg-body: #0b0b0b;
+  --bg-card: #121212;
+  --bg-input: #141414;
+  --bg-hover: #111111;
+  --border: #262626;
+  --border-strong: #333333;
+  --text: #f4f4f4;
+  --text-muted: #999999;
+  --text-faint: #666666;
+  --text-dim: #555555;
+  --accent: #ff6b1a;
+  --accent-soft: #ff9d5c;
+  --accent-on: #0a0a0a;
+  --success-bg: rgba(76, 175, 80, 0.15);
+  --success-fg: #7ee6a8;
+  --warn-bg: rgba(255, 193, 7, 0.15);
+  --warn-fg: #ffca4d;
+  --error-bg: #2a1212;
+  --error-border: #5a2323;
+  --error-fg: #ff9d9d;
+  --highlight-bg: #2a1c0f;
+  --highlight-row-tint: rgba(255, 107, 26, 0.08);
+  --highlight-text: #ffffff;
+  --highlight-text-faint: #ffcb9a;
+  /* Round 472 — title colour on the PASTEL date-highlight rows (yellow today / light blue this week, lib/releaseDateHighlight.js). White/near-white titles vanished on those fills in dark themes; a deep orange reads on both. Light theme keeps its dark text. */
+  --date-highlight-link: #a63d00;
+  --missing-highlight: #9d00ff;
+  --missing-highlight-bg: rgba(157, 0, 255, 0.12);
+}
+
+[data-theme="light"] {
+  /* Round 69 correction — the earlier "grey to almost-black, white to
+     eggshell" pass (see git history) made the page body/cards a yellowish
+     tan (#f2ead4/#faf3e2) instead of white. Per explicit correction, the
+     eggshell tone goes back to (near-)white — using the same #f7f3ee the
+     magic link's package title bars were already set to, so the page body
+     now matches those cards instead of clashing with them. Cards/inputs
+     are plain white so they still sit a shade lighter than the body, same
+     relationship as before. Greys/text stay near-black (kept from the
+     earlier pass — that part was not what this correction targeted).
+     --bg-hover is nudged to a light neutral grey to keep hover states
+     visible against the now much lighter surfaces. */
+  --bg: #f7f3ee;
+  --bg-body: #f7f3ee;
+  --bg-card: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #ece7de;
+  --border: #ddd6c8;
+  --border-strong: #3a3527;
+  --text: #14120c;
+  --text-muted: #211f16;
+  --text-faint: #3a3527;
+  --text-dim: #56503b;
+  --accent: #ff6b1a;
+  --accent-soft: #d9531a;
+  --accent-on: #ffffff;
+  --success-bg: rgba(46, 125, 50, 0.12);
+  --success-fg: #2e7d32;
+  --warn-bg: rgba(230, 145, 0, 0.12);
+  --warn-fg: #e69100;
+  --error-bg: #fdeaea;
+  --error-border: #f0b8b8;
+  --error-fg: #b23b3b;
+
+  /* Round 77 — same fixed values as :root, intentionally NOT overridden
+     here — see the comment on these 3 vars in :root above. This is the
+     actual fix: before, code drawing text on top of the hardcoded dark
+     highlight box relied on var(--text)/.rowLink's inherited color, which
+     on this light theme is near-black (#14120c) — dark text on a
+     near-black box was the "hard to read" bug. Forcing these fixed light
+     values instead makes it readable in both themes. */
+  --highlight-bg: #2a1c0f;
+  --highlight-row-tint: rgba(255, 107, 26, 0.08);
+  --highlight-text: #ffffff;
+  --highlight-text-faint: #ffcb9a;
+  --date-highlight-link: #14120c;
+
+  /* Round 83 item 2 — same fixed values as :root, intentionally not
+     overridden — see that comment. */
+  --missing-highlight: #9d00ff;
+  --missing-highlight-bg: rgba(157, 0, 255, 0.12);
+}
+
+/* Round 186 — "Cosmic" (renamed from "Zhyn's Special" in round 216,
+   still internally the "zhyn" value/selector — see the round-216 note in
+   lib/TopBar.js), a real third theme value alongside dark and light, not
+   an override layered on top of either one. Rounds 184/185 tried this as
+   a dark-theme replacement, then as a
+   `[data-zhyn-theme]:not([data-theme="light"])` scoped override — per
+   explicit correction ("it's not a change of theme, it's a dark, light,
+   and zhyn's special... normal account only have dark, light,
+   an.thien@vieent.vn have the third") it's now its own selector exactly
+   like [data-theme="light"] below it, selected the same way (<html
+   data-theme="zhyn">, set by ThemeContext.js). Every other account only
+   ever sees "dark" and "light" as options — TopBar.js only renders the
+   "Cosmic" choice for the one allowed account (AuthContext.js's
+   `canUseZhynTheme`), and AuthContext.js also clamps back to "dark" if
+   this value is ever active for anyone else (round 216 fixed a real bug
+   in that clamp — see the comment on it in lib/AuthContext.js).
+
+   Round 216 — full recolor per explicit request ("check the cosmic theme
+   with black, purple, blue, orange and re-color"), replacing rounds
+   184/185's flat purple-on-near-black palette. Reads as an actual "deep
+   space" scene rather than one hue: black void backgrounds, purple
+   nebula surfaces/borders/text tint (kept from before, just re-balanced),
+   a cool blue for the primary accent/interactive color (buttons, active
+   tab, links — was purple before, now the odd one out against the purple
+   surfaces so interactive elements actually stand out instead of
+   blending into the card/border purple), and warm orange carried into
+   --warn-* (was a muted amber before) so the fourth requested color has
+   a real, visible home instead of just living in a comment. --success-*
+   kept as the same teal/cyan family as before — a genuine 5th hue wasn't
+   asked for, and teal already reads as "cool, not blue, not purple" next
+   to the new blue accent instead of competing with it. --error-*,
+   --highlight-*, and --missing-highlight* are still deliberately left
+   undefined here, same as they're only partially redefined in
+   [data-theme="light"] — falls through to :root's values, same
+   fixed/out-of-scope colors as every other theme. */
+[data-theme="zhyn"] {
+  --bg: #0a0714;
+  --bg-body: #0a0714;
+  --bg-card: #170f28;
+  --bg-input: #1b1330;
+  --bg-hover: #241a3f;
+  --border: #4a3574;
+  --border-strong: #7355ad;
+  --text: #ede7fb;
+  --text-muted: #b6a7d8;
+  --text-faint: #8577a8;
+  --text-dim: #5c4f7e;
+  --accent: #5b8cff;
+  --accent-soft: #93b4ff;
+  --accent-on: #0a0714;
+  --success-bg: rgba(94, 234, 212, 0.15);
+  --success-fg: #5eead4;
+  --warn-bg: rgba(255, 145, 42, 0.16);
+  --warn-fg: #ffab5c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-body);
+  color: var(--text);
+  /* Round 387 — "change font on all app... font sent along with this
+     zip": Be Vietnam Pro (self-hosted, see app/layout.js's localFont
+     setup) is now the app-wide default, via the CSS variable
+     next/font/local exposes on <html>. The old system-font stack stays
+     as the fallback chain for the brief instant before the font loads
+     (display:"swap") and for the rare context that somehow doesn't have
+     the variable (shouldn't happen — it's on <html>, every page inherits
+     it). Nothing else needed changing: every other font-family in the
+     app is either "inherit" (picks this up automatically) or a
+     deliberately-monospace spot (ticket IDs / raw-data boxes) that was
+     never on the system stack to begin with — see the layout.js comment. */
+  font-family: var(--font-be-vietnam-pro), -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  min-height: 100vh;
+}
+
+/* Round 654 — buttons, inputs, selects and textareas do NOT inherit the page font by default in browsers (they fall back to the system font),
+   so Be Vietnam Pro was missing from every form control. :where() keeps this at zero specificity: any inline/module font-family still wins. */
+:where(button, input, select, textarea, optgroup) {
+  font-family: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+/* Round 527/528 — Women's Day (20/10): set on <html> by lib/CosmicDecor.js
+   while it is active (15–22 Oct), on every theme. Swaps accent + surfaces
+   to rose per theme; removed automatically after the window. */
+[data-theme="zhyn"][data-decor="womens-day"] {
+  --accent: #ff5fa2;
+  --accent-soft: #ffb3d1;
+  --bg: #14081a;
+  --bg-body: #14081a;
+  --bg-card: #231030;
+  --bg-input: #2a1438;
+  --bg-hover: #3a1d4a;
+  --border: #7a3d86;
+  --border-strong: #c05fa8;
+  --text-muted: #e3b5d2;
+  --text-faint: #b88aa9;
+}
+[data-theme="dark"][data-decor="womens-day"] {
+  --accent: #ff5fa2;
+  --accent-soft: #ffb3d1;
+  --bg: #150912;
+  --bg-body: #150912;
+  --bg-card: #221019;
+  --bg-input: #281420;
+  --bg-hover: #331a2a;
+  --border: #5e2c4a;
+  --border-strong: #a04a7e;
+  --text-muted: #e8bcd3;
+  --text-faint: #b88aa5;
+}
+[data-theme="light"][data-decor="womens-day"] {
+  --accent: #e0307f;
+  --accent-soft: #c2185b;
+  --accent-on: #ffffff;
+  --bg: #fff0f6;
+  --bg-body: #fff0f6;
+  --bg-card: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #ffe0ee;
+  --border: #f0c2d8;
+  --border-strong: #7a2a55;
+}
+
+/* Round 531 — UI Next, piece 1. EVERYTHING below only applies under
+   html[data-ui="next"] (opt-in per browser: ?uinext=1, see lib/uiNext.js), so
+   the default look is untouched. */
+[data-ui="next"] :where(a, button, input, select, textarea, summary, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+[data-ui="next"] :where(button, a, input, select, textarea) {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+[data-ui="next"] button:not(:disabled):hover { filter: brightness(1.08); }
+[data-ui="next"] button:not(:disabled):active { transform: translateY(1px); }
+/* row hover that works over any row tint (inset shadow, not background) */
+[data-ui="next"] table tbody tr:hover > td { box-shadow: inset 0 0 0 9999px rgba(255, 255, 255, 0.04); }
+[data-ui="next"][data-theme="light"] table tbody tr:hover > td { box-shadow: inset 0 0 0 9999px rgba(0, 0, 0, 0.035); }
+/* density: compact / comfortable table rows */
+[data-ui="next"][data-density="compact"] table :is(td, th) { padding-top: 3px !important; padding-bottom: 3px !important; }
+[data-ui="next"][data-density="comfortable"] table :is(td, th) { padding-top: 12px !important; padding-bottom: 12px !important; }
+[data-ui="next"] ::selection { background: var(--accent); color: var(--accent-on); }
+[data-ui="next"] * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+
+/* shared pieces (used by lib/UiNextHost.js and /ui-lab) */
+.uix-skeleton { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--bg-hover) 25%, var(--border) 50%, var(--bg-hover) 75%); background-size: 200% 100%; animation: uixShimmer 1.3s linear infinite; }
+@keyframes uixShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.uix-empty { text-align: center; padding: 36px 16px; color: var(--text-muted); border: 1px dashed var(--border-strong); border-radius: 12px; }
+.uix-empty-icon { font-size: 30px; opacity: 0.7; margin-bottom: 6px; }
+.uix-empty-title { color: var(--text); font-weight: 700; margin-bottom: 4px; }
+.uix-backdrop { position: fixed; inset: 0; z-index: 9600; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); animation: uixFade 0.15s ease-out both; }
+.uix-dialog { width: min(420px, calc(100vw - 32px)); background: var(--bg-card); color: var(--text); border: 1px solid var(--border-strong); border-radius: 14px; padding: 20px; box-shadow: 0 16px 50px rgba(0, 0, 0, 0.5); animation: uixPop 0.2s ease-out both; }
+.uix-dialog-title { font-size: 15px; font-weight: 800; margin-bottom: 8px; }
+.uix-dialog-msg { font-size: 13px; color: var(--text-muted); line-height: 1.5; white-space: pre-wrap; }
+.uix-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.uix-btn { border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); border-radius: 8px; padding: 7px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.uix-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-on); }
+.uix-btn-danger { background: #d64545; border-color: #d64545; color: #fff; }
+@keyframes uixFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes uixPop { from { opacity: 0; transform: scale(0.96) translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .uix-skeleton, .uix-dialog, .uix-backdrop { animation: none; } }
+
+
+/* Round 558 — Halloween palette (lib/HalloweenDecor.js sets data-decor="halloween"; removed automatically). */
+[data-theme="zhyn"][data-decor="halloween"] {
+  --accent: #ff7a1a;
+  --accent-soft: #ffb066;
+  --bg: #120a1f;
+  --bg-body: #120a1f;
+  --bg-card: #1d1230;
+  --bg-input: #24173a;
+  --bg-hover: #32204e;
+  --border: #5a3a86;
+  --border-strong: #8b5cf6;
+  --text-muted: #d4c3f0;
+  --text-faint: #a592c8;
+}
+[data-theme="dark"][data-decor="halloween"] {
+  --accent: #ff7a1a;
+  --accent-soft: #ffb066;
+  --bg: #0f0a14;
+  --bg-body: #0f0a14;
+  --bg-card: #1a1220;
+  --bg-input: #20162a;
+  --bg-hover: #2b1e38;
+  --border: #4a3260;
+  --border-strong: #7a5aa8;
+  --text-muted: #d9cbe8;
+  --text-faint: #a595bb;
+}
+[data-theme="light"][data-decor="halloween"] {
+  --accent: #e8590c;
+  --accent-soft: #c2410c;
+  --accent-on: #ffffff;
+  --bg: #fff5e8;
+  --bg-body: #fff5e8;
+  --bg-card: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: #ffe8cc;
+  --border: #f0cfa5;
+  --border-strong: #5b2a86;
+}
+
+/* Round 559 — chat bubble picks up the Halloween accent (tester only; attribute set by HalloweenDecor). */
+[data-decor="halloween"] button[aria-label^="Open chat"] { box-shadow: 0 0 0 3px rgba(255,122,26,0.35), 0 0 18px rgba(255,122,26,0.55) !important; }
+
+
+/* Round 594 — Teachers' Day (20/11): lib/TeachersDayDecor.js sets data-decor="teachers-day" on <html> while it is active.
+   Chalk-yellow accent on every theme; the bottom bar becomes a chalkboard (lib/ChalkBar.js sets data-chalk="on" on it). Removed automatically. */
+[data-theme="zhyn"][data-decor="teachers-day"],
+[data-theme="dark"][data-decor="teachers-day"] { --accent: #ffc83d; --accent-soft: #ffe9a6; --border-strong: #8fb59f; }
+[data-theme="light"][data-decor="teachers-day"] { --accent: #c98a00; --accent-soft: #a06a00; --accent-on: #ffffff; --border-strong: #2f5a45; }
+[data-chalk="on"] {
+  background: #20372c !important; border-top: 4px solid #8a6a43 !important; overflow: hidden;
+  --text: #f4efdf; --text-muted: #d8dccb; --text-faint: #b9c4b3; --border: rgba(244,239,223,0.35); --border-strong: rgba(244,239,223,0.6);
+  --bg-input: rgba(255,255,255,0.08); --bg-card: #20372c; --bg-hover: rgba(255,255,255,0.12);
+  color: #f4efdf;
+}
+
+/* Round 604 — Teachers' Day on the LIGHT theme: the cream chalk doodles (apple, music staff, A+) were too pale on a white page.
+   Drawn in dark chalkboard green and made clearly stronger. Dark / zhyn themes are untouched. */
+[data-theme="light"][data-decor="teachers-day"] svg[class*="doodle"] { color: #1f4a36; opacity: 0.8 !important; }
+[data-theme="light"][data-decor="teachers-day"] svg[class*="doodle"] path,
+[data-theme="light"][data-decor="teachers-day"] svg[class*="doodle"] ellipse { stroke: #1f4a36 !important; stroke-width: 2.6; }
+[data-theme="light"][data-decor="teachers-day"] svg[class*="daisy"] ellipse { stroke: #8f8450; stroke-width: 1; }
+[data-theme="light"][data-decor="teachers-day"] div[class*="doodleGrade"] { color: #1f4a36 !important; opacity: 0.75 !important; }
+
+/* Round 594b — Teachers' Day: top bar in chalkboard green (was the yellow accent); text stays cream. */
+[data-decor="teachers-day"] [data-topbar="on"] { background: #2a4d3b !important; color: #f4efdf !important; --accent-on: #f4efdf; --text: #f4efdf; --text-muted: #d8dccb; }
+
+
+/* Round 673 — special Noel colours (2nd gift box in lib/NoelDecor.js sets data-noeltheme="1" on <html>).
+   light = latte + dark red / dark green accents; dark (and the purple zhyn theme) = navy + bright red / light green. */
+[data-noeltheme="1"][data-theme="light"] {
+  --bg: #f3e9dc; --bg-body: #f3e9dc; --bg-card: #fbf5ec; --bg-input: #fffaf2; --bg-hover: #eadcc8;
+  --border: #d9c6a8; --border-strong: #1f6f43;
+  --accent: #9b1c2e; --accent-soft: #1f6f43; --accent-on: #ffffff;
+}
+[data-noeltheme="1"][data-theme="dark"], [data-noeltheme="1"][data-theme="zhyn"] {
+  --bg: #0a1430; --bg-body: #0a1430; --bg-card: #111f47; --bg-input: #15265a; --bg-hover: #1c3070;
+  --border: #2a407f; --border-strong: #86efac;
+  --text-muted: #c5d2f0; --text-faint: #94a8d6;
+  --accent: #ff4d5e; --accent-soft: #86efac; --accent-on: #0a1430;
+}
+
+
+/* Round 680 — bigger tick squares everywhere: orange tick when checked. Add data-switch to a checkbox for the switch (pill) look instead. */
+input[type="checkbox"] {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex-shrink: 0; vertical-align: middle; position: relative; cursor: pointer;
+  width: 20px; height: 20px; margin: 0 6px 0 0; border: 2px solid var(--border-strong); border-radius: 5px; background: var(--bg-input);
+  transition: background 0.15s, border-color 0.15s;
+}
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+input[type="checkbox"]:checked::after {
+  content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px;
+  border: solid var(--accent-on, #0a0a0a); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg);
+}
+input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-soft, var(--accent)); outline-offset: 2px; }
+input[type="checkbox"][data-switch] { width: 40px; height: 22px; border-radius: 999px; }
+input[type="checkbox"][data-switch]::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border: 0; border-radius: 50%; transform: none;
+  background: var(--text-muted); transition: transform 0.15s, background 0.15s;
+}
+input[type="checkbox"][data-switch]:checked::after { transform: translateX(18px); background: var(--accent-on, #0a0a0a); }
+
+
+/* Round 727 — product-title colour in table views (class .productTitle in shared.module.css). */
+:root { --title-hl: #ff9a3d; }
+[data-theme="light"] { --title-hl: #b34700; }
+[data-noeltheme="1"][data-theme="light"] { --title-hl: #a3142b; }
+[data-noeltheme="1"][data-theme="dark"], [data-noeltheme="1"][data-theme="zhyn"] { --title-hl: #7cc4ff; }
+
+/* Round 896 — Lunar New Year colours (lib/TetLab.js 🎨 button sets data-tettheme="1" on <html>; dev accounts, preview).
+   light = warm cream + red / gold; dark (and the purple zhyn theme) = deep red-black + gold. */
+[data-tettheme="1"][data-theme="light"] {
+  --bg: #fbefe3; --bg-body: #fbefe3; --bg-card: #fff8ee; --bg-input: #fffdf8; --bg-hover: #f4dcc0;
+  --border: #e6c9a0; --border-strong: #b3151c;
+  --accent: #c4161c; --accent-soft: #d9a300; --accent-on: #ffffff; --title-hl: #b3151c;
+}
+[data-tettheme="1"][data-theme="dark"], [data-tettheme="1"][data-theme="zhyn"] {
+  --bg: #1d0a0c; --bg-body: #1d0a0c; --bg-card: #2a1013; --bg-input: #341519; --bg-hover: #471a20;
+  --border: #6b2a2f; --border-strong: #ffc83d;
+  --text-muted: #f0cfae; --text-faint: #c79f7e;
+  --accent: #ffc83d; --accent-soft: #ff6b5b; --accent-on: #2a0a0c; --title-hl: #ffd75e;
+}
+
+/* Round 902 — Tết photo branches (lib/TetBranch.js): the wood layer sits at z-index -1, which only shows if body paints no background of its own (html already paints the same colour);
+   the blossom layer is z-index 40 and sits ABOVE page text, so buttons / fields are lifted above it. :where() = zero specificity, so any button that sets its own position / z-index keeps it. */
+html[data-tetbranch="1"] body { background: transparent; }
+html[data-tetbranch="1"] :where(button, input, select, textarea, summary, [role="button"]) { position: relative; z-index: 41; }
