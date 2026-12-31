@@ -13,6 +13,10 @@ import LyricTimerPanel from "../../../lib/LyricTimerPanel";
 // The helper only answers sites listed in its allowed-origins file, so each machine needs this site's address added once.
 const HELPER = "http://127.0.0.1:7421";
 const VIDEO_RE = /\.(mp4|mov|m4v|mkv|webm)$/i;
+// Audio-only files (mp3 …) can be timed in "Làm lời" to make an .lrc / .sbv, but the video template needs a real MV, so such a row cannot be rendered.
+const AUDIO_RE = /\.(mp3|m4a|wav|aac|flac|ogg|opus)$/i;
+const isAudio = (f) => !!f && ((f.type || "").startsWith("audio/") || AUDIO_RE.test(f.name));
+const MV_ACCEPT = "video/*,audio/*,.mkv,.mp3,.m4a,.wav,.aac,.flac,.ogg,.opus";
 const STEPS = ["Chờ", "Tạo dự án", "Đặt lời", "Dựng video", "Xong"];
 
 let uid = 0;
@@ -70,8 +74,8 @@ export default function LyricVideoPage() {
   function addMany(e) {
     const files = Array.from(e.target.files || []); e.target.value = "";
     const lrcs = new Map(files.filter((f) => /\.lrc$/i.test(f.name)).map((f) => [baseName(f.name).toLowerCase(), f]));
-    const vids = files.filter((f) => VIDEO_RE.test(f.name));
-    if (!vids.length) { setMsg("Không thấy file video nào trong các file vừa chọn."); return; }
+    const vids = files.filter((f) => VIDEO_RE.test(f.name) || isAudio(f));
+    if (!vids.length) { setMsg("Không thấy file video hoặc âm thanh nào trong các file vừa chọn."); return; }
     const add = vids.map((v) => newRow(v, lrcs.get(baseName(v.name).toLowerCase()) || null));
     setRows((o) => [...o.filter((r) => r.mv || r.lrc || r.title || r.artist), ...add]);
     const noLrc = add.filter((r) => !r.lrc).length;
@@ -79,7 +83,7 @@ export default function LyricVideoPage() {
   }
 
   async function openTimer(r) {
-    if (!r.mv) { setMsg("Chọn MV trước rồi mới làm lời."); return; }
+    if (!r.mv) { setMsg("Chọn MV hoặc file âm thanh trước rồi mới làm lời."); return; }
     let text = "";
     if (r.lrc) { try { text = await r.lrc.text(); } catch (e) { text = ""; } }
     setTimer({ id: r.id, file: r.mv, text });
@@ -91,7 +95,7 @@ export default function LyricVideoPage() {
     setTimer(null);
   }
 
-  const problem = (r) => (!r.mv ? "thiếu MV" : !r.lrc ? "thiếu file lời" : !r.title.trim() ? "thiếu tên bài" : !r.artist.trim() ? "thiếu ca sĩ" : !/^-?\d+$/.test(String(r.offset).trim() || "0") ? "offset phải là số (mili giây)" : "");
+  const problem = (r) => (!r.mv ? "thiếu MV" : isAudio(r.mv) ? "file âm thanh: dùng để làm file lời, chưa dựng được video (cần file MV)" : !r.lrc ? "thiếu file lời" : !r.title.trim() ? "thiếu tên bài" : !r.artist.trim() ? "thiếu ca sĩ" : !/^-?\d+$/.test(String(r.offset).trim() || "0") ? "offset phải là số (mili giây)" : "");
   const todo = rows.filter((r) => r.state !== "done");
   const ready = todo.filter((r) => !problem(r));
 
@@ -176,7 +180,7 @@ export default function LyricVideoPage() {
         <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap", alignItems: "center" }}>
           <label className={styles.btnSecondary} style={{ cursor: running ? "not-allowed" : "pointer", opacity: running ? 0.5 : 1 }}>
             + Thêm nhiều file (MV + LRC)
-            <input type="file" multiple accept="video/*,.lrc,.mkv" onChange={addMany} disabled={running} style={{ display: "none" }} />
+            <input type="file" multiple accept={`${MV_ACCEPT},.lrc`} onChange={addMany} disabled={running} style={{ display: "none" }} />
           </label>
           <button type="button" className={styles.btnSecondary} disabled={running} onClick={() => setRows((o) => [...o, newRow()])}>+ Thêm 1 dòng</button>
           <span style={{ color: "var(--text-faint)", fontSize: 12.5 }}>File MV và file lời trùng tên (bai-hat.mp4 + bai-hat.lrc) sẽ tự ghép.</span>
@@ -196,9 +200,9 @@ export default function LyricVideoPage() {
                 return (
                   <tr key={r.id}>
                     <td style={{ ...cell, color: "var(--text-faint)" }}>{i + 1}</td>
-                    <td style={cell}><button type="button" style={fileBtn} disabled={lock} title={r.mv?.name || ""} onClick={() => pickFile(r.id, "mv", "video/*,.mkv")}>{r.mv ? r.mv.name : "Chọn MV..."}</button></td>
+                    <td style={cell}><button type="button" style={fileBtn} disabled={lock} title={r.mv?.name || ""} onClick={() => pickFile(r.id, "mv", MV_ACCEPT)}>{r.mv ? r.mv.name : "Chọn MV / âm thanh..."}</button></td>
                     <td style={{ ...cell, whiteSpace: "nowrap" }}><button type="button" style={{ ...fileBtn, maxWidth: 150, width: "auto", display: "inline-block", verticalAlign: "middle" }} disabled={lock} title={r.lrc?.name || ""} onClick={() => pickFile(r.id, "lrc", ".lrc,.txt")}>{r.lrc ? r.lrc.name : "Chọn file lời..."}</button>
-                      <button type="button" className={styles.btnSmall} style={{ marginLeft: 6 }} disabled={lock || !r.mv} title={r.mv ? "Bấm thời gian từng chữ ngay trên MV này" : "Chọn MV trước"} onClick={() => openTimer(r)}>{r.lrc ? "Sửa lời" : "Làm lời"}</button></td>
+                      <button type="button" className={styles.btnSmall} style={{ marginLeft: 6 }} disabled={lock || !r.mv} title={r.mv ? "Bấm thời gian từng chữ ngay trên file này" : "Chọn MV hoặc file âm thanh trước"} onClick={() => openTimer(r)}>{r.lrc ? "Sửa lời" : "Làm lời"}</button></td>
                     <td style={cell}><input style={inp} value={r.title} disabled={lock} onChange={(e) => upd(r.id, { title: e.target.value })} placeholder="NÊN ĐÔI" /></td>
                     <td style={cell}><input style={inp} value={r.artist} disabled={lock} onChange={(e) => upd(r.id, { artist: e.target.value })} placeholder="NHƯ NGỌC" /></td>
                     <td style={cell}><input style={{ ...inp, textAlign: "right" }} value={r.offset} disabled={lock} inputMode="numeric" onChange={(e) => upd(r.id, { offset: e.target.value })} /></td>
